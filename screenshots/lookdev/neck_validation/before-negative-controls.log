@@ -1,0 +1,19 @@
+Expected failure (exit 2), got 2: screenshots/lookdev/before_ganyu_ayaka/ganyu_face_neck_r_m120_ramp.png
+ganyu_face_neck_r_m120_ramp: pairs=90, median RGB jump=23.00, baseline=23.00
+FAIL: face/neck discontinuity, or no improvement over the baseline
+FAIL: face/neck regression
+
+Expected failure (exit 2), got 2: screenshots/lookdev/before_ganyu_ayaka/ganyu_face_neck_l_m120_ramp.png
+ganyu_face_neck_l_m120_ramp: pairs=133, median RGB jump=14.00, baseline=14.00
+FAIL: face/neck discontinuity, or no improvement over the baseline
+FAIL: face/neck regression
+
+Expected failure (exit 2), got 2: screenshots/lookdev/before_ganyu_ayaka/ayaka_face_neck_r_m120_ramp.png
+ayaka_face_neck_r_m120_ramp: pairs=1248, median RGB jump=24.00, baseline=24.00
+FAIL: face/neck discontinuity, or no improvement over the baseline
+FAIL: face/neck regression
+
+Expected failure (exit 2), got 2: screenshots/lookdev/before_ganyu_ayaka/ayaka_face_neck_l_m120_ramp.png
+ayaka_face_neck_l_m120_ramp: pairs=1231, median RGB jump=41.67, baseline=41.67
+FAIL: face/neck discontinuity, or no improvement over the baseline
+FAIL: face/neck regression

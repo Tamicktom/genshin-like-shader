@@ -8,11 +8,12 @@ The shader stack is **opt-in** and **data-driven**. Character shading lives in `
 
 | Piece | Status |
 | --- | --- |
-| Main scene | `scenes/main.tscn` — lighting, ground, camera, character lineup |
+| Main scene | `scenes/main.tscn` — day sky, grass ground, glow, camera, character lineup |
 | Demo characters | Raiden, Ayaka, Ganyu under `assets/` (lineup in `Characters`) |
 | Look data | `looks/{raiden_shogun,ayaka,ganyu}.tres` + shared presets under `materials/presets/` |
 | Toon shading | Applied via look tables on each character scene |
-| Outline | Inverted hull (albedo-tinted) + character-masked compositor depth Sobel (default on) |
+| Shadow ramp | Per-character ramp (`looks/ramps/`) + per-pixel material IDs (`looks/material_id/`) |
+| Outline | Inverted hull (albedo-tinted, smoothed normals in CUSTOM0, distance thinning; face via negative Z offset) + character-masked compositor depth Sobel |
 | Shadows | Orthogonal directional map, 8192 atlas, Ultra PCF |
 | Anti-aliasing | MSAA 4x + FXAA |
 | Window | 1280×720, stretch `expand`, camera reframes on resize |
@@ -28,8 +29,12 @@ assets/raiden-shogun/     Raiden model + textures
 assets/ayaka/             Ayaka model + textures
 assets/ganyu/             Ganyu model + textures
 looks/                    Per-character CharacterLook tables
+  ramps/                  Shadow ramps (8 material-ID rows per character)
+  material_id/            Per-pixel material-ID maps for mixed atlases
+  face/                   Baked face shadow maps
+  emission/               Vision glow masks (Raiden / Ayaka)
 materials/presets/        Shared ToonPreset resources (face, hair, …)
-materials/textures/       Shared ramps (e.g. gold metallic GradientTexture1D)
+materials/textures/       Shared metal matcap
 materials/compositor/     ToonOutlineCompositorEffect resource
 scenes/
   main.tscn               Playable demo scene (character lineup)
@@ -42,7 +47,9 @@ scripts/
   ToonOutlineCompositorEffect.cs  Post-process outline / edge highlight
   SpinY.cs                Demo turntable (rotates parent)
   FrameCharacterCamera.cs Auto-frames target on load/resize
-  CaptureSceneScreenshot.cs Lookdev screenshots + A/B sweeps
+  CaptureSceneScreenshot.cs One auto screenshot after load (scene_loaded.png)
+  LookdevSweep.cs         All A/B captures: framing × variant grid (`-- --lookdev`)
+  OutlineNormalBaker.cs   Smoothed outline normals → CUSTOM0 at apply time
   ShaderParams.cs         snake_case shader uniform names
   resources/
     ToonPreset.cs         Shading knobs only
@@ -52,6 +59,11 @@ shaders/
   genshin_toon.gdshader   Cel shading / rim / specular
   genshin_outline.gdshader Inverted-hull outline
   toon_outline.glsl       Compositor compute (depth Sobel + character mask)
+tools/
+  generate_shadow_ramps.py / generate_material_id.py / generate_emission_mask.py /
+  generate_metal_matcap.py / generate_raiden_hair_highlight.py   Texture generators
+  godot/bake_face_map.gd  Face shadow map bake (headless)
+  check_*.py              Numeric checks on lookdev captures
 ```
 
 ## How to run
@@ -121,7 +133,9 @@ Inverted-hull outline:
 - `cull_front` so only back faces of an extruded shell are drawn.
 - `depth_draw_never` so one mesh’s hull does not erase another’s silhouette.
 - Vertex stage expands in **clip XY** (screen pixels). The view-space normal’s Z is flattened first so pointed vertices (fingertips) do not grow claw spikes.
-- A small `outline_depth_bias` can pull the hull toward the camera (body uses a few millimeters; must stay thinner than a finger).
+- `outline_depth_bias` is a signed view-space offset in meters. Positive pulls the hull toward the camera (body uses a few millimeters; must stay thinner than a finger). Negative pushes it behind nearby surfaces so only the silhouette survives — the face uses `-0.012`, which hides the hull behind the fringe and inside the eye sockets (Genshin's `_OutlineZOffset`).
+- Smoothed normals: `OutlineNormalBaker` copies each outlined mesh at apply time and writes CUSTOM0 = smoothed normal in the vertex tangent frame (survives skinning) + width mask in w. Only same-side normals are averaged, so double-sided hair cards do not collapse into the card plane. Lighting keeps the original split normals. Toggle with `CharacterLook.SmoothOutlineNormals`.
+- Width is authored in pixels at 720p and scales with the viewport height. It also thins with distance as `OutlineReferenceDistance / depth`, clamped to `OutlineMinScale` (2 m / 0.45), so lineup shots get clean thin lines and close-ups keep full width.
 - Fragment samples the **same albedo UV** as the mesh, then darkens / slightly boosts saturation so the line follows local color (purple cloth → purple line).
 
 Wired as `material.NextPass` when the resolved slot has `EnableOutline = true`.
@@ -143,13 +157,13 @@ For each surface:
 | Face | `*face*`, `*eye*`, `*teeth*`, `*2_0.png`, `*gltf_embedded_0*` | Warm terminator, face shadow map, double-sided, **no outline**, excluded from outline mask |
 | Weapon | `*katana*`, `*2_5.png`, `*gltf_embedded_5*` | Blinn-Phong metal, double-sided, **no outline** |
 | HairAccessory | `*hair_accs*` (before Metal) | Hair preset + highlight mask (was incorrectly metal) |
-| Metal | `*accs*` / `*acc*` | Tight Phong (half-vector gradient available, flag off), outline on |
+| Metal | `*accs*` / `*acc*` | Metal preset; hair-atlas ID map so only gold pixels get the matcap; outline on |
 | Hair | `*hair*`, `*2_1.png`, `*gltf_embedded_1*` | Cool shadow, highlight mask (Kajiya-Kay fallback), double-sided |
 | Dress | `*dress*` | Cloth preset, double-sided |
 | Body | `*body*`, `*2_2*`, `*2_4*` | Cloth preset, `OutlineDepthBias = 0.003` |
 | Fallback | everything else | Cloth preset, outline on |
 
-Face and weapon skip the inverted hull on purpose. A hull on the head shell becomes a dark oval over the forehead; a hull on the thin blade reads as a hollow sword.
+The face draws a thin hull (`OutlineWidth = 0.9`, `OutlineDepthBias = -0.012`): the negative offset keeps it to the jaw/cheek silhouette (the old positive-bias hull turned into a dark oval over the forehead). The weapon still skips the hull (a hull on the thin blade reads as a hollow sword).
 
 Shared presets live under `materials/presets/` (`face`, `hair`, `cloth`, `metal`, `weapon`).
 
@@ -169,7 +183,7 @@ Shared presets live under `materials/presets/` (`face`, `hair`, `cloth`, `metal`
 - Slot wildcards, preset reference, `EnableOutline`, `DoubleSided`, `OutlineDepthBias`
 - `IncludeInOutlineMask` — place matching meshes on the character mask layer (face off)
 - Face orientation: `FaceYawOffsetDegrees`, `FaceForwardFlip`, `FaceSwapSides`, `FaceMirrorAxis`
-- Optional maps: `FaceShadowTex`, `HairHighlightTex`, `ControlTex`, `DetailNormalTex`
+- Optional maps: `FaceShadowTex`, `HairHighlightTex`, `MaterialIdTex`, `EmissionMaskTex`
 - Global `OutlineTint` / `OutlineDarken` / `OutlineSaturation`
 - `MeshLodBias` / `TextureLodBias`
 
@@ -183,7 +197,6 @@ Shared presets live under `materials/presets/` (`face`, `hair`, `cloth`, `metal`
 - `LightIntensity` / `AmbientStrength` / `AmbientMaxBlend` — 0 additive ambient, 1 URP-like max floor
 - `RimStrength` / `SpecularStrength`
 - `HairHighlightBlend` / `HairHighlightFresnel` — mask vs Kajiya-Kay mix and silhouette suppress
-- `UseMetallicGradient` / `MetallicGradientTex` / `MetallicStrength` — 1D half-vector gold ramp (opt-in; off on Raiden metal)
 
 **On the outline shader**
 
@@ -193,9 +206,129 @@ Shared presets live under `materials/presets/` (`face`, `hair`, `cloth`, `metal`
 
 **Scene lighting** (`main.tscn`)
 
-- One directional sun, Orthogonal shadows, max distance `14`, atlas `8192`, Ultra filter.
+- One directional sun, Orthogonal shadows, max distance `24`, atlas `8192`, Ultra filter.
+- Clear day backdrop: saturated blue procedural sky with a pale horizon, 1200 m grass-green toon ground (cool blue `shadow_color` for cast shadows), fog tinted to the horizon with `fog_sky_affect = 0.15` so the sky stays blue. The `stone` lookdev variant swaps in a light stone ground.
+- Glow on, HDR threshold `1.0`, Screen blend, intensity `0.9`: with Linear tonemap the toon surfaces stay ≤ 1, so only emissive parts (Visions) and hot speculars bloom.
 - PCSS (`light_angular_distance`) stays at `0` so the contact shadow does not crawl while the model rotates.
-- Filmic tonemap (`tonemap_mode = 2`); exposure and glow use engine defaults unless overridden. Slight `adjustment_saturation` (`1.1`) so cel bands stay poster-colored rather than grey. Phase 3 A/B locked Filmic + sat `1.1`; GT compositor skipped. Fog stays at density `0.0012` (denser wraps milk the dress terminator).
+- Sun energy `0.45`: Godot's `LIGHT_COLOR` is `color × energy × π`, so with preset `LightIntensity = 0.7` the lit band lands at ≈ albedo (`0.45 × π × 0.7 ≈ 1`). The old `0.3` left the lit band at ~66 % albedo.
+- Linear tonemap (`tonemap_mode = 0`) + `adjustment_saturation` (`1.1`). With the lit band at ≈ albedo, Filmic washed the painted colors and AgX desaturated them (`--lookdev` `legacy` variant keeps the old Filmic/0.3 look for A/B). Fog stays at density `0.0012` (denser wraps milk the dress terminator).
+
+### Shadow ramp (Genshin-style)
+
+Genshin tints the shadow side through a ramp texture with one row per material ID instead of a single shadow color. This project does the same:
+
+- `CharacterLook.ShadowRampTex` — 256 × 32 PNG, 8 rows × 4 px. U = 0 is deep shadow, U = 1 is the terminator; the last ~15 % is lighter and more saturated (the warm band where light meets shadow). Null = presets keep their flat `ShadowColor`.
+- Row (material ID) per surface: `ToonPreset.RampRow` (face 7, hair 1, cloth 2, metal 4, weapon 6), overridable by `LookSlot.RampRow`.
+- Row per pixel: `LookSlot.MaterialIdTex` (R = id × 32, nearest, lossless, no mipmaps) for atlases that mix skin, cloth, gold and red.
+- Shaping knobs on `ToonPreset`: `RampShadowWidth` (wrapped N·L span mapped across the ramp), `RampCastPosition` (U inside cast shadows / back-lit face), `RampStrength` (0 = flat color).
+
+| ID | Row |
+| ---: | --- |
+| 0 | skin |
+| 1 | hair |
+| 2 | cloth light |
+| 3 | cloth dark |
+| 4 | metal / gold |
+| 5 | accent (red) |
+| 6 | neutral |
+| 7 | face |
+
+The ramps are authored in `tools/generate_shadow_ramps.py` (shared base rows + per-character overrides). The ID maps come from `tools/generate_material_id.py`, a colour heuristic over the albedo (the source models ship without Genshin lightmaps). It is imperfect: beige/gold trims sometimes read as skin. Paint over the PNGs when it matters. Debug views `8` (ramp U), `9` (ramp colour) and `10` (material-ID palette) show the inputs.
+
+### Metal matcap (Genshin MetalMap)
+
+Pixels whose material ID (ramp row) equals `CharacterLook.MetalMaterialId` (4 = metal/gold) sample `MetalMatcapTex` with the view-space normal (`uv = n.xy·0.5+0.5`, v flipped) and multiply both cel bands by `mix(MetalDarkColor, MetalLightColor × MetalLightBoost, matcap)`, plus a tight stepped Blinn highlight in the lit band. Because the mask comes from the per-pixel ID maps, gold trims inside cloth atlases get it too. The matcap (`materials/textures/metal_matcap.png`, from `tools/generate_metal_matcap.py`) is a stylised sphere: soft core, a crisp reflection band, a darker lower band and a dark rim. Requires `ShadowRampTex` (the IDs come from the ramp setup). Debug view `11` shows mask × matcap; `--lookdev` framings `raiden_obi` / `ayaka_chest`, variants `nometal` / `metal_strong` / `metalmask`.
+
+### Emission / glow parts
+
+`LookSlot.EmissionSource`: `AlbedoAlpha` reads the diffuse alpha (Genshin stores the glow mask there — Ganyu's body alpha is 255 only on her Vision gem), `MaskTexture` reads R of `EmissionMaskTex`. `EmissionColor` × `EmissionStrength` (HDR, default `2.5`; slots use `3`) multiplies the albedo; a soft gate drops the low-value noise Genshin masks carry. Raiden and Ayaka have no such alpha, so `tools/generate_emission_mask.py` marks their Vision gems by colour inside UV circles (`looks/emission/`). Ganyu's diffuse imports keep `fix_alpha_border = false` so the alpha mask does not rewrite neighbouring RGB.
+
+### Face shadow maps (baked)
+
+`looks/face/{raiden,ganyu,ayaka}_face_shadow.png` are baked from the face mesh by `tools/godot/bake_face_map.gd` (contract: lit while `map > face_angle`, `face_angle = 2θ/π` for a light θ from head-forward toward head-right; the left side samples UV mirrored around `FaceMirrorAxis`). Per texel the bake stores the last light angle at which the (ellipsoid-blended) normal still faces the light, so a side light splits the face on the nose line and a front light leaves it lit.
+
+The bake also estimates the **head frame** from the face UVs (posed heads are turned/tilted) and prints it as a `HeadAxes` basis. Raiden's head is turned ~31°, so `scenes/raiden-shogun.tscn` `HeadAxes` carries that basis. Ganyu/Ayaka heads are straight (root frame is fine).
+
+```bash
+$GODOT --path . --headless -s res://tools/godot/bake_face_map.gd -- \
+    model=res://assets/ganyu/source/ganyu.fbx tex=Face_Diffuse \
+    out=res://looks/face/ganyu_face_shadow.png blend=0.75
+```
+
+The previous hand-made `looks/raiden_face_shadow.png` did not line up with the face UVs (its nose sat between the eyes); it stays only for the `--lookdev` `facemap_old` A/B. The face preset ignores cast shadows (`CastShadowStrength = 0`): the shadow map cannot tell hair/nose self-shadow from the world, and on a face it reads as jagged noise.
+
+### Face / neck continuity
+
+Raiden's Body and Legs, Ganyu's Body, and Ayaka's Body slots bind the face map
+through `FaceNeckBlendTex` (Raiden has neck geometry in both atlases). This data
+texture projects the actual shared jaw boundary into the body atlas: R is the
+blend weight, GB is the nearest facial UV folded to the right half. Head-space
+position restores the correct side for the body's overlapping mirrored UVs.
+The top of the neck uses facial lighting and face ramp row 7, then smoothly
+returns to body shading and cast shadows below. The mask is restricted to skin
+ID 0. Ganyu keeps its Body material-ID map and alpha emission; Ayaka keeps
+Body row 0, separate Iris, and Cloth/metal emission. No source albedo, face map,
+light, grade, or shader ramp contract is changed by these projections.
+
+```bash
+timeout -s INT 60 "$GODOT" --path . --headless -s res://tools/godot/bake_face_neck_blend.gd -- \
+    "model=res://assets/raiden-shogun/source/raiden_shogun 2.glb" face=2_0.png body=2_2.png \
+    out=res://looks/face/raiden_neck_blend.png width=0.6
+timeout -s INT 60 "$GODOT" --path . --headless -s res://tools/godot/bake_face_neck_blend.gd -- \
+    "model=res://assets/raiden-shogun/source/raiden_shogun 2.glb" face=2_0.png body=2_4.png \
+    out=res://looks/face/raiden_neck_blend_legs.png width=0.6
+timeout -s INT 60 "$GODOT" --path . --headless -s res://tools/godot/bake_face_neck_blend.gd -- \
+    model=res://assets/ganyu/source/ganyu.fbx face=Face_Diffuse body=Body_Diffuse \
+    out=res://looks/face/ganyu_neck_blend.png width=0.048 tolerance=0.00016
+timeout -s INT 60 "$GODOT" --path . --headless -s res://tools/godot/bake_face_neck_blend.gd -- \
+    model=res://assets/ayaka/source/Ayaka.glb face=Ayaka_面 body=Ayaka_肌 \
+    out=res://looks/face/ayaka_neck_blend.png width=0.005714 tolerance=0.000019
+timeout -s INT 60 "$GODOT" --path . --headless --editor --import
+"$GODOT" --path . -- --lookdev "--lookdev-framings=raiden_face_neck_*,ganyu_face_neck_*,ayaka_face_neck_*" --lookdev-variants=ramp,noneckblend,neckblend,rampid
+python3 tools/check_face_neck_seam.py
+timeout -s INT 60 "$GODOT" --path . --headless -s res://tools/godot/check_face_neck_plane.gd
+"$GODOT" --path . -- --lookdev --lookdev-framings=raiden_full,ganyu_full,ayaka_full --lookdev-variants=ramp,noneckblend,neckblend,albedo,albedo_noneckblend
+python3 tools/check_face_neck_preservation.py
+```
+
+`width` and `tolerance` are in the imported model root's units. The three
+widths above correspond to about 6 cm after the scales in `main.tscn` (Raiden
+0.1, Ganyu 1.25, Ayaka 10.5). Keep the projection lossless, without mipmaps,
+`source_color`, or automatic 3D compression. `noneckblend` reproduces the seam;
+`neckblend` (debug 12) displays the weight. Below the band, normal body shading
+and cast shadows return.
+
+The neck bake and runtime center evaluate skin inverse binds and current bone
+poses before measuring geometry. In this checkout Ganyu imports as rigid meshes;
+Ayaka's GLB is skinned with a scaled, rotated armature, so raw surface arrays are
+not world positions. The largest facial surface is selected by vertex count,
+matching the binder (Ganyu's eye mesh has more triangles than the face).
+The center is the midpoint of its head-right extremes, independent of world AABB.
+Ayaka's **neck** projection uses the posed GLB used in the scene; its existing
+**face-shadow** map remains baked from the UV-compatible FBX as explained above.
+
+The numeric image check locates the face/skin boundary over the whole isolated
+character, tests both sides × four light yaws for all three characters, high sun
+for all three, and both low-camera views for Ganyu/Ayaka (34 cases). It requires
+improvement against `noneckblend` without loosening the original colour limits.
+Only a two-pixel silhouette/hull fringe is excluded from the internal mask-gap
+check, because its coloured outlines are not data. `--characters ganyu ayaka`
+limits the group; an image argument checks one framing. Raiden's existing low
+views remain visual checks: their four-pixel colour pairs include painted
+albedo variation and do not satisfy the relative-improvement metric.
+
+`check_face_neck_plane.gd` exercises the binder on all three characters, checks
+the facial UV symmetry plane, and samples vertices, edge midpoints and triangle
+centers across every opted-in body surface to detect remote UV overlap outside
+the 6 cm band. `check_face_neck_preservation.py` requires identical unlit A/B
+images, no changes outside the mask plus eight pixels of MSAA/FXAA/glow fringe,
+and exact agreement of the disabled path with preserved pre-fix captures.
+
+See [validation evidence](docs/face-neck-validation.md) for before/after images,
+measurements, logs and commands. Validation covers the demonstrated static pose
+and directional sunlight in Forward+ on the real GPU. Head animation, blend
+shapes, omni and spot lights have not been validated; the center is measured
+when applying the look and stored in character-root space.
 
 ## Display / AA
 
@@ -210,11 +343,10 @@ The demo camera listens to viewport `SizeChanged` and reframes the character.
 
 ## Notes / limits
 
-- Not a 1:1 Genshin recreation (painted face SDF + hair highlight mask are lookdev extracts, not official lightmaps; compositor outline is depth Sobel without `NeedsNormalRoughness`, which blacks out custom `light()`; no vertex-color outline width).
+- Not a 1:1 Genshin recreation (painted face SDF + hair highlight mask are lookdev extracts, not official lightmaps; compositor outline is depth Sobel without `NeedsNormalRoughness`, which blacks out custom `light()`; the models carry no vertex colors, so the CUSTOM0 width mask is 1 everywhere for now).
 - Opt-in by design: you choose which roots get the applicator + which look resource.
 - Matching is still name/path based in the look table — the heuristics moved out of code into data.
 - Very thin lace/alpha hair may need a dedicated cutout pass later; cutout is currently disabled globally to protect depth.
 - Hull outline is per-mesh; the compositor (default on) adds character-masked screen-space depth edges. Hair/cloth/metal keep the hull for purple-tinted lines; face is excluded from the outline mask so internal face edges stay quiet.
-- Face and weapon skip the hull. Do not write `DEPTH` from `genshin_toon.gdshader` — a fragment depth write disables MSAA coverage and stipples the whole character.
+- The weapon skips the hull. Do not write `DEPTH` from `genshin_toon.gdshader` — a fragment depth write disables MSAA coverage and stipples the whole character.
 - Terminator dither is ordered Bayer on `shade` only (hair/cloth). It does not touch albedo. Face/metal/weapon stay at strength `0`.
-- Metallic half-vector ramp exists under `materials/textures/`; Raiden’s metal/weapon presets keep Phong (`UseMetallicGradient` off).

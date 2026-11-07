@@ -42,6 +42,13 @@ public partial class ToonPreset : Resource
 	[Export(PropertyHint.Range, "0.001,0.8")]
 	public float CastShadowSoftness { get; set; } = 0.22f;
 
+	/// <summary>
+	/// 1 = full shadow-map darkening, 0 = ignore cast shadows (faces: avoids
+	/// jagged hair/nose self-shadow; the face map owns face shading).
+	/// </summary>
+	[Export(PropertyHint.Range, "0.0,1.0")]
+	public float CastShadowStrength { get; set; } = 1.0f;
+
 	[Export(PropertyHint.Range, "0.0,2.0")]
 	public float LightIntensity { get; set; } = 0.7f;
 
@@ -57,6 +64,32 @@ public partial class ToonPreset : Resource
 	/// </summary>
 	[Export(PropertyHint.Range, "0.0,1.0")]
 	public float AmbientMaxBlend { get; set; } = 1.0f;
+
+	[ExportGroup("Shadow Ramp")]
+	/// <summary>
+	/// Default ramp row (material ID) for surfaces using this preset. A slot's
+	/// RampRow or MaterialIdTex overrides it. Only used when the look has a ramp.
+	/// </summary>
+	[Export(PropertyHint.Range, "0,31")]
+	public int RampRow { get; set; }
+
+	/// <summary>
+	/// Wrapped N·L span below the terminator mapped across the ramp (0 → deep, 1 → edge).
+	/// </summary>
+	[Export(PropertyHint.Range, "0.01,1.0")]
+	public float RampShadowWidth { get; set; } = 0.35f;
+
+	/// <summary>
+	/// Ramp U used inside cast shadows (and for a back-lit face).
+	/// </summary>
+	[Export(PropertyHint.Range, "0.0,1.0")]
+	public float RampCastPosition { get; set; } = 0.6f;
+
+	/// <summary>
+	/// 0 = flat ShadowColor, 1 = full ramp color.
+	/// </summary>
+	[Export(PropertyHint.Range, "0.0,1.0")]
+	public float RampStrength { get; set; } = 1.0f;
 
 	[ExportGroup("Outer Shadow")]
 	[Export]
@@ -131,20 +164,6 @@ public partial class ToonPreset : Resource
 	[Export(PropertyHint.Range, "0.5,8.0")]
 	public float HairHighlightFresnel { get; set; } = 5.0f;
 
-	[ExportGroup("Metallic Gradient")]
-	/// <summary>
-	/// When true and MetallicGradientTex is set, replace Phong / Kajiya-Kay with a
-	/// 1D half-vector ramp (Genshin-style sweeping metal band).
-	/// </summary>
-	[Export]
-	public bool UseMetallicGradient { get; set; }
-
-	[Export]
-	public Texture2D MetallicGradientTex { get; set; }
-
-	[Export(PropertyHint.Range, "0.0,2.0")]
-	public float MetallicStrength { get; set; } = 1.0f;
-
 	[ExportGroup("Rim")]
 	[Export]
 	public Color RimColor { get; set; } = new Color(0.7f, 0.78f, 1.0f, 1.0f);
@@ -171,10 +190,16 @@ public partial class ToonPreset : Resource
 		material.SetShaderParameter(ShaderParams.LightWrap, LightWrap);
 		material.SetShaderParameter(ShaderParams.UseOneSidedStep, UseOneSidedStep);
 		material.SetShaderParameter(ShaderParams.CastShadowSoftness, CastShadowSoftness);
+		material.SetShaderParameter(ShaderParams.CastShadowStrength, CastShadowStrength);
 		material.SetShaderParameter(ShaderParams.LightIntensity, LightIntensity);
 		material.SetShaderParameter(ShaderParams.AmbientStrength, AmbientStrength);
 		material.SetShaderParameter(ShaderParams.AmbientColor, AmbientColor);
 		material.SetShaderParameter(ShaderParams.AmbientMaxBlend, AmbientMaxBlend);
+
+		material.SetShaderParameter(ShaderParams.RampRow, (float)RampRow);
+		material.SetShaderParameter(ShaderParams.RampShadowWidth, RampShadowWidth);
+		material.SetShaderParameter(ShaderParams.RampCastPosition, RampCastPosition);
+		material.SetShaderParameter(ShaderParams.RampStrength, RampStrength);
 
 		material.SetShaderParameter(ShaderParams.OuterShadowColor, OuterShadowColor);
 		material.SetShaderParameter(ShaderParams.OuterShadowOffset, OuterShadowOffset);
@@ -196,14 +221,6 @@ public partial class ToonPreset : Resource
 		material.SetShaderParameter(ShaderParams.HairSpecSecondarySize, HairSpecSecondarySize);
 		material.SetShaderParameter(ShaderParams.HairHighlightBlend, HairHighlightBlend);
 		material.SetShaderParameter(ShaderParams.HairHighlightFresnel, HairHighlightFresnel);
-
-		bool useMetallic = UseMetallicGradient && MetallicGradientTex != null;
-		material.SetShaderParameter(ShaderParams.UseMetallicGradient, useMetallic);
-		if (MetallicGradientTex != null)
-		{
-			material.SetShaderParameter(ShaderParams.MetallicGradientTex, MetallicGradientTex);
-		}
-		material.SetShaderParameter(ShaderParams.MetallicStrength, MetallicStrength);
 
 		material.SetShaderParameter(ShaderParams.RimColor, RimColor);
 		material.SetShaderParameter(ShaderParams.RimPower, RimPower);

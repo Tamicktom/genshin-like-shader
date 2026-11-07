@@ -35,3 +35,4 @@ RimPower = 5.0
 RimStrength = 0.0
 DitherStrength = 0.0
 DitherScale = 1.0
+RampRow = 1

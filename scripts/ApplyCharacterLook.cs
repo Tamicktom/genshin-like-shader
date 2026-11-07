@@ -57,11 +57,11 @@ public partial class ApplyCharacterLook : Node3D
 	[Export(PropertyHint.Layers3DRender)]
 	public uint CharacterMaskLayer { get; set; } = 2;
 
-	private readonly List<ShaderMaterial> _faceShadowMaterials = new();
 	private readonly List<ShaderMaterial> _headAxisMaterials = new();
 	private Node3D _headNode;
 	private Skeleton3D _headSkeleton;
 	private int _headBoneIndex = -1;
+	private Vector3 _faceCenterLocal;
 
 	public override void _Ready()
 	{
@@ -103,12 +103,12 @@ public partial class ApplyCharacterLook : Node3D
 
 			material.SetShaderParameter(ShaderParams.HeadForward, forward);
 			material.SetShaderParameter(ShaderParams.HeadRight, right);
+			material.SetShaderParameter(ShaderParams.FaceNeckCenter, ToGlobal(_faceCenterLocal));
 		}
 	}
 
 	public void ApplyToTree(Node root)
 	{
-		_faceShadowMaterials.Clear();
 		_headAxisMaterials.Clear();
 
 		if (Look == null)
@@ -129,7 +129,92 @@ public partial class ApplyCharacterLook : Node3D
 
 		ApplyRecursive(root);
 		ResolveHeadNode();
+		// Measure the largest facial surface along head-right. A world-axis AABB
+		// of the face/eyes/teeth shifts the symmetry plane on a posed head.
+		Vector3 right = TryGetHeadBasis(out Basis headBasis) ? headBasis.X.Normalized() : GlobalBasis.X.Normalized();
+		int largestFace = 0;
+		_faceCenterLocal = Vector3.Zero;
+		foreach (Node node in root.FindChildren("*", nameof(MeshInstance3D), true, false))
+		{
+			var mesh = (MeshInstance3D)node;
+			if (mesh.Mesh == null || !mesh.IsVisibleInTree())
+			{
+				continue;
+			}
+			for (int i = 0; i < mesh.Mesh.GetSurfaceCount(); i++)
+			{
+				if (mesh.GetActiveMaterial(i) is ShaderMaterial material
+					&& material.GetShaderParameter(ShaderParams.UseFaceShadow).AsBool())
+				{
+					Vector3[] vertices = PosedWorldVertices(mesh, i);
+					if (vertices.Length <= largestFace)
+					{
+						continue;
+					}
+					largestFace = vertices.Length;
+					float minimum = float.PositiveInfinity;
+					float maximum = float.NegativeInfinity;
+					Vector3 left = Vector3.Zero;
+					Vector3 rightmost = Vector3.Zero;
+					foreach (Vector3 vertex in vertices)
+					{
+						Vector3 world = vertex;
+						float side = world.Dot(right);
+						if (side < minimum)
+						{
+							minimum = side;
+							left = world;
+						}
+						if (side > maximum)
+						{
+							maximum = side;
+							rightmost = world;
+						}
+					}
+					_faceCenterLocal = ToLocal((left + rightmost) * 0.5f);
+				}
+			}
+		}
 		SetProcess(_headAxisMaterials.Count > 0);
+	}
+
+	/// <summary>Current skeletal pose in world space; raw surface arrays are bind-space.
+	/// Evaluated once when binding the look, without GPU readback. Blend shapes
+	/// and subsequent bone animation require separate validation.</summary>
+	private static Vector3[] PosedWorldVertices(MeshInstance3D mesh, int surface)
+	{
+		Godot.Collections.Array arrays = mesh.Mesh.SurfaceGetArrays(surface);
+		Vector3[] vertices = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
+		Skeleton3D skeleton = mesh.GetNodeOrNull<Skeleton3D>(mesh.Skeleton);
+		Skin skin = mesh.Skin;
+		if (skeleton == null || skin == null || arrays[(int)Mesh.ArrayType.Bones].VariantType == Variant.Type.Nil)
+		{
+			for (int i = 0; i < vertices.Length; i++)
+				vertices[i] = mesh.GlobalTransform * vertices[i];
+			return vertices;
+		}
+		int[] bones = arrays[(int)Mesh.ArrayType.Bones].AsInt32Array();
+		float[] weights = arrays[(int)Mesh.ArrayType.Weights].AsFloat32Array();
+		Transform3D[] transforms = new Transform3D[skin.GetBindCount()];
+		for (int bind = 0; bind < transforms.Length; bind++)
+		{
+			StringName name = skin.GetBindName(bind);
+			int bone = name.IsEmpty ? skin.GetBindBone(bind) : skeleton.FindBone(name);
+			transforms[bind] = skeleton.GlobalTransform * skeleton.GetBoneGlobalPose(bone) * skin.GetBindPose(bind);
+		}
+		int influences = bones.Length / vertices.Length;
+		for (int i = 0; i < vertices.Length; i++)
+		{
+			Vector3 position = Vector3.Zero;
+			for (int k = 0; k < influences; k++)
+			{
+				int j = i * influences + k;
+				if (weights[j] > 0.0f)
+					position += transforms[bones[j]] * vertices[i] * weights[j];
+			}
+			vertices[i] = position;
+		}
+		return vertices;
 	}
 
 	private void ResolveHeadNode()
@@ -171,7 +256,7 @@ public partial class ApplyCharacterLook : Node3D
 			&& GodotObject.IsInstanceValid(_headSkeleton)
 			&& _headBoneIndex >= 0)
 		{
-			basis = _headSkeleton.GetBoneGlobalPose(_headBoneIndex).Basis;
+			basis = (_headSkeleton.GlobalTransform * _headSkeleton.GetBoneGlobalPose(_headBoneIndex)).Basis;
 			return true;
 		}
 
@@ -240,15 +325,39 @@ public partial class ApplyCharacterLook : Node3D
 
 		int surfaceCount = meshInstance.Mesh.GetSurfaceCount();
 		bool anyMask = false;
+		var toonMaterials = new ShaderMaterial[surfaceCount];
 		for (int surfaceIndex = 0; surfaceIndex < surfaceCount; surfaceIndex++)
 		{
 			Material sourceMaterial = meshInstance.GetActiveMaterial(surfaceIndex);
-			ShaderMaterial toonMaterial = CreateToonMaterial(
+			toonMaterials[surfaceIndex] = CreateToonMaterial(
 				sourceMaterial,
 				meshInstance.Name,
 				out bool includeInMask);
-			meshInstance.SetSurfaceOverrideMaterial(surfaceIndex, toonMaterial);
 			anyMask |= includeInMask;
+		}
+
+		// Swap in a copy with smoothed outline normals (CUSTOM0) when any surface
+		// draws the hull. Overrides are set afterwards so they bind to the new mesh.
+		bool anyOutline = false;
+		foreach (ShaderMaterial material in toonMaterials)
+		{
+			anyOutline |= material.NextPass != null;
+		}
+
+		if (anyOutline && Look.SmoothOutlineNormals)
+		{
+			meshInstance.Mesh = OutlineNormalBaker.Bake(meshInstance.Mesh);
+		}
+
+		for (int surfaceIndex = 0; surfaceIndex < surfaceCount; surfaceIndex++)
+		{
+			ShaderMaterial toonMaterial = toonMaterials[surfaceIndex];
+			if (toonMaterial.NextPass is ShaderMaterial outline)
+			{
+				outline.SetShaderParameter(ShaderParams.UseSmoothNormals, anyOutline && Look.SmoothOutlineNormals);
+			}
+
+			meshInstance.SetSurfaceOverrideMaterial(surfaceIndex, toonMaterial);
 		}
 
 		// Per-mesh layer (not per-surface): include if any surface opts into the mask.
@@ -319,14 +428,9 @@ public partial class ApplyCharacterLook : Node3D
 				extras += " hair_hl";
 			}
 
-			if (resolved.ControlTex != null)
+			if (resolved.MaterialIdTex != null)
 			{
-				extras += " control";
-			}
-
-			if (resolved.DetailNormalTex != null)
-			{
-				extras += " detail_n";
+				extras += " material_id";
 			}
 
 			if (string.IsNullOrEmpty(extras))
@@ -356,9 +460,14 @@ public partial class ApplyCharacterLook : Node3D
 		material.SetShaderParameter(ShaderParams.DoubleSided, resolved.DoubleSided);
 
 		BindExtraMap(material, ShaderParams.FaceShadowTex, ShaderParams.UseFaceShadow, resolved.FaceShadowTex);
-		BindExtraMap(material, ShaderParams.ControlTex, ShaderParams.UseControlTex, resolved.ControlTex);
+		bool neckBlend = resolved.FaceNeckBlendTex != null && resolved.FaceShadowTex != null;
+		material.SetShaderParameter(ShaderParams.UseFaceNeckBlend, neckBlend);
+		if (neckBlend)
+		{
+			material.SetShaderParameter(ShaderParams.FaceNeckBlendTex, resolved.FaceNeckBlendTex);
+			material.SetShaderParameter(ShaderParams.UseFaceShadow, false);
+		}
 		BindExtraMap(material, ShaderParams.HairHighlightTex, ShaderParams.UseHairHighlight, resolved.HairHighlightTex);
-		BindExtraMap(material, ShaderParams.DetailNormalTex, ShaderParams.UseDetailNormal, resolved.DetailNormalTex);
 
 		material.SetShaderParameter(ShaderParams.FaceMirrorAxis, resolved.FaceMirrorAxis);
 		material.SetShaderParameter(
@@ -373,19 +482,47 @@ public partial class ApplyCharacterLook : Node3D
 		material.SetShaderParameter(ShaderParams.DebugSlotId, (float)resolved.SlotIndex);
 		material.SetShaderParameter(ShaderParams.DebugView, 0);
 
-		float flatten = resolved.FlattenOutlineDepth ? resolved.OutlineDepthFlatten : 0.0f;
-		material.SetShaderParameter(ShaderParams.OutlineDepthFlatten, flatten);
 
 		preset?.ApplyToMaterial(material);
 
-		if (resolved.FaceShadowTex != null || flatten > 0.001f)
+		EmissionSourceKind emission = resolved.EmissionSource;
+		if (emission == EmissionSourceKind.MaskTexture && resolved.EmissionMaskTex == null)
 		{
-			_headAxisMaterials.Add(material);
+			emission = EmissionSourceKind.Off;
+		}
+
+		material.SetShaderParameter(ShaderParams.EmissionSource, (int)emission);
+		material.SetShaderParameter(ShaderParams.EmissionColor, resolved.EmissionColor);
+		material.SetShaderParameter(ShaderParams.EmissionStrength, resolved.EmissionStrength);
+		if (resolved.EmissionMaskTex != null)
+		{
+			material.SetShaderParameter(ShaderParams.EmissionMaskTex, resolved.EmissionMaskTex);
+		}
+
+		Look.ApplyMetal(material);
+
+		// Ramp binding runs after the preset so slot overrides win.
+		bool useRamp = Look.ShadowRampTex != null;
+		material.SetShaderParameter(ShaderParams.UseShadowRamp, useRamp);
+		if (useRamp)
+		{
+			material.SetShaderParameter(ShaderParams.ShadowRampTex, Look.ShadowRampTex);
+			material.SetShaderParameter(ShaderParams.RampRowCount, (float)Mathf.Max(Look.RampRowCount, 1));
+			if (resolved.RampRow >= 0)
+			{
+				material.SetShaderParameter(ShaderParams.RampRow, (float)resolved.RampRow);
+			}
+
+			BindExtraMap(material, ShaderParams.MaterialIdTex, ShaderParams.UseMaterialIdTex, resolved.MaterialIdTex);
+		}
+		else
+		{
+			material.SetShaderParameter(ShaderParams.UseMaterialIdTex, false);
 		}
 
 		if (resolved.FaceShadowTex != null)
 		{
-			_faceShadowMaterials.Add(material);
+			_headAxisMaterials.Add(material);
 		}
 
 		if (!resolved.EnableOutline)
@@ -409,6 +546,8 @@ public partial class ApplyCharacterLook : Node3D
 			resolved.OutlineWidth * OutlineWidthScale
 		);
 		outlineMaterial.SetShaderParameter(ShaderParams.OutlineDepthBias, resolved.OutlineDepthBias);
+		outlineMaterial.SetShaderParameter(ShaderParams.OutlineReferenceDistance, Look.OutlineReferenceDistance);
+		outlineMaterial.SetShaderParameter(ShaderParams.OutlineMinScale, Look.OutlineMinScale);
 		material.NextPass = outlineMaterial;
 
 		return material;

@@ -14,7 +14,7 @@ from pathlib import Path
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT = ROOT / "screenshots/debug/shade.png"
+DEFAULT = ROOT / "screenshots/lookdev/raiden_full_shade.png"  # --lookdev --lookdev-framings=raiden_full --lookdev-variants=shade
 
 
 def main() -> int:
@@ -28,7 +28,7 @@ def main() -> int:
 		return 1
 
 	im = Image.open(path).convert("RGB")
-	pixels = list(im.getdata())
+	pixels = list(im.get_flattened_data())
 
 	# Shade debug is grayscale; sky/ground keep chromatic gradients.
 	grays = []

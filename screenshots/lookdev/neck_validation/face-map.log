@@ -1,0 +1,8 @@
+mean |R-G| on mask: 0.0000
+size: 1024x1024 mode=RGBA
+masked pixels: 614447 (58.6%)
+R range on mask: 2–255
+column mean steps: ascending=316 descending=79
+edge means L=85.3 R=238.8
+value-midpoint axis ≈ 0.365 (heuristic for linear-gradient maps; baked maps: use the axis bake_face_map.gd prints)
+PASS: single-channel directional face map

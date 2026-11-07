@@ -113,14 +113,15 @@ public partial class FrameCharacterCamera : Camera3D
 		LookAt(center, Vector3.Up);
 	}
 
-	private static Aabb ComputeAabb(Node root)
+	public static Aabb ComputeAabb(Node root)
 	{
 		bool hasBounds = false;
 		Aabb bounds = new Aabb();
 
 		foreach (MeshInstance3D meshInstance in CollectMeshes(root))
 		{
-			if (meshInstance.Mesh == null)
+			// Hidden meshes (e.g. skipped MMD shells) must not inflate the frame.
+			if (meshInstance.Mesh == null || !meshInstance.IsVisibleInTree())
 			{
 				continue;
 			}
@@ -138,7 +139,42 @@ public partial class FrameCharacterCamera : Camera3D
 			}
 		}
 
+		Aabb skeletonBounds = ComputeSkeletonAabb(root);
+		// Skinned MMD meshes report bind-space bounds (the skeleton carries the
+		// scale), so they can be orders of magnitude too small. Trust the bones then.
+		if (skeletonBounds.Size.Y > 0.0f && (!hasBounds || bounds.Size.Y < skeletonBounds.Size.Y * 0.25f))
+		{
+			// Bones stop at the head joint; pad the top for hair.
+			skeletonBounds.Size += new Vector3(0.0f, skeletonBounds.Size.Y * 0.1f, 0.0f);
+			return skeletonBounds;
+		}
+
 		return hasBounds ? bounds : new Aabb();
+	}
+
+	private static Aabb ComputeSkeletonAabb(Node root)
+	{
+		bool hasBounds = false;
+		Aabb bounds = new Aabb();
+		foreach (Node node in root.FindChildren("*", nameof(Skeleton3D), true, false))
+		{
+			var skeleton = (Skeleton3D)node;
+			for (int bone = 0; bone < skeleton.GetBoneCount(); bone++)
+			{
+				Vector3 point = skeleton.GlobalTransform * skeleton.GetBoneGlobalPose(bone).Origin;
+				if (!hasBounds)
+				{
+					bounds = new Aabb(point, Vector3.Zero);
+					hasBounds = true;
+				}
+				else
+				{
+					bounds = bounds.Expand(point);
+				}
+			}
+		}
+
+		return bounds;
 	}
 
 	private static Array<MeshInstance3D> CollectMeshes(Node root)

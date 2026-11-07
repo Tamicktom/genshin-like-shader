@@ -1,5 +1,7 @@
 # Genshin shader divergence analysis
 
+> **Note (later work):** the per-feature capture flags quoted in these files (`--grade-ab`, `--debug-ab`, `--face-yaw`, `--outline-ab`, `--metal-ab`, …) were folded into `-- --lookdev` variants (`scripts/LookdevSweep.cs`; see `AGENTS.md`). The metallic N·H gradient, `outline_depth_flatten`, `control_tex`, `detail_normal_tex` and `NormalThreshold` were removed; the hand-made Raiden face map was replaced by baked maps in `looks/face/`. Progress lives in [`06-prioritized-roadmap.md`](06-prioritized-roadmap.md).
+
 ## Purpose
 
 This package explains why the Godot result differs from both the local Unity URP sample and the broader Genshin character look. It separates shader defects from intentional adaptations, asset limitations, and features that the minimal Unity sample does not contain.

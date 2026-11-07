@@ -23,7 +23,6 @@ public partial class ToonOutlineCompositorEffect : CompositorEffect
 	{
 		Final = 0,
 		RawDepth = 1,
-		NormalEdges = 2, // unused (NR disabled); kept for sweep enum stability
 		DepthEdges = 3,
 		Combined = 4,
 		CharacterMask = 5,
@@ -38,9 +37,6 @@ public partial class ToonOutlineCompositorEffect : CompositorEffect
 	/// </summary>
 	[Export(PropertyHint.Range, "0.001,1.0")]
 	public float DepthThreshold { get; set; } = 0.18f;
-
-	[Export(PropertyHint.Range, "0.01,2.0")]
-	public float NormalThreshold { get; set; } = 0.4f;
 
 	[ExportGroup("Dark Outline")]
 	[Export]

@@ -4,6 +4,13 @@ using Godot;
 //* Local imports
 //* ...
 
+public enum EmissionSourceKind
+{
+	Off = 0,
+	AlbedoAlpha = 1,
+	MaskTexture = 2,
+}
+
 /// <summary>
 /// One part of a character look: how to match a mesh, which preset, outline flags.
 /// </summary>
@@ -46,18 +53,46 @@ public partial class LookSlot : Resource
 	[Export(PropertyHint.Range, "0.0,12.0")]
 	public float OutlineWidth { get; set; } = 1.25f;
 
-	[Export(PropertyHint.Range, "0.0,0.4")]
+	/// <summary>
+	/// View-space meters. Positive pulls the hull toward the camera (limbs over
+	/// cloth); negative pushes it behind nearby surfaces so only the silhouette
+	/// survives (faces).
+	/// </summary>
+	[Export(PropertyHint.Range, "-0.4,0.4")]
 	public float OutlineDepthBias { get; set; }
 
+	[ExportGroup("Shadow Ramp")]
 	/// <summary>
-	/// Unused at runtime: writing fragment DEPTH (even behind this flag) breaks
-	/// MSAA coverage on every mesh that shares genshin_toon. Kept so old looks load.
+	/// Ramp row (material ID) for this slot. -1 = use the preset's RampRow.
+	/// </summary>
+	[Export(PropertyHint.Range, "-1,31")]
+	public int RampRow { get; set; } = -1;
+
+	/// <summary>
+	/// Per-pixel material ID map (R = id * 32 / 255) for atlases that mix skin,
+	/// cloth and metal. Overrides RampRow where bound.
 	/// </summary>
 	[Export]
-	public bool FlattenOutlineDepth { get; set; }
+	public Texture2D MaterialIdTex { get; set; }
 
-	[Export(PropertyHint.Range, "0.0,1.0")]
-	public float OutlineDepthFlatten { get; set; }
+	[ExportGroup("Emission")]
+	/// <summary>
+	/// Off, AlbedoAlpha (Genshin diffuse alpha = glow mask), or MaskTexture (R of EmissionMaskTex).
+	/// </summary>
+	[Export]
+	public EmissionSourceKind EmissionSource { get; set; } = EmissionSourceKind.Off;
+
+	[Export]
+	public Texture2D EmissionMaskTex { get; set; }
+
+	[Export]
+	public Color EmissionColor { get; set; } = new Color(1.0f, 1.0f, 1.0f, 1.0f);
+
+	/// <summary>
+	/// HDR multiplier on albedo. Above ~1.5 the part crosses the glow threshold and blooms.
+	/// </summary>
+	[Export(PropertyHint.Range, "0.0,16.0")]
+	public float EmissionStrength { get; set; } = 2.5f;
 
 	[ExportGroup("Extra Maps")]
 	/// <summary>
@@ -66,6 +101,13 @@ public partial class LookSlot : Resource
 	/// </summary>
 	[Export]
 	public Texture2D FaceShadowTex { get; set; }
+
+	/// <summary>
+	/// Optional neck projection: R = blend weight, GB = facial UV. When assigned
+	/// with FaceShadowTex, only the mapped skin band receives facial lighting.
+	/// </summary>
+	[Export]
+	public Texture2D FaceNeckBlendTex { get; set; }
 
 	/// <summary>
 	/// Horizontal UV symmetry axis of the face island (0.5 = centered).
@@ -93,22 +135,10 @@ public partial class LookSlot : Resource
 	public bool FaceSwapSides { get; set; }
 
 	/// <summary>
-	/// Packed control map (light/spec/metal masks). Unused until later phases.
-	/// </summary>
-	[Export]
-	public Texture2D ControlTex { get; set; }
-
-	/// <summary>
 	/// Greyscale hair highlight streak mask. Null = Kajiya-Kay / Phong fallback.
 	/// </summary>
 	[Export]
 	public Texture2D HairHighlightTex { get; set; }
-
-	/// <summary>
-	/// Detail normal for metal UV warp etc. Unused until later phases.
-	/// </summary>
-	[Export]
-	public Texture2D DetailNormalTex { get; set; }
 
 	public bool Matches(string meshName, string texturePath)
 	{

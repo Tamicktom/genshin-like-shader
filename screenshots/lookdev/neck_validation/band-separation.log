@@ -1,0 +1,6 @@
+image: /run/media/tamicktom/E/projetos/genshin-like-shader/screenshots/lookdev/raiden_back_ramp.png
+samples: 780597 / 921600
+shadow n/mean: 276886 / 0.206
+lit n/mean: 446485 / 0.638
+separation: 0.432
+PASS: readable lit/shadow separation

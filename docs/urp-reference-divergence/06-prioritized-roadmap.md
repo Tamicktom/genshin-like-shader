@@ -34,7 +34,7 @@ Permanent `debug_view` / `debug_slot_id` uniforms; `--debug-ab` and `--face-yaw`
 
 `CharacterMaskPass` + `LookSlot.IncludeInOutlineMask` + GLSL mask gate. Face excluded from the mask. Environment strength default `0`.
 
-### P1.4 Isolate and enable metallic ramp — **deferred (Raiden off)**
+### P1.4 Isolate and enable metallic ramp — **superseded by P1.11 (matcap)**
 
 Slot isolation and `--metal-ab` (Phong vs ramp × light yaw) are in place. Raiden’s metal preset keeps `UseMetallicGradient = false` after lookdev; weapon remains Phong. Re-enable when the band look is preferred.
 
@@ -45,6 +45,26 @@ Slot isolation and `--metal-ab` (Phong vs ramp × light yaw) are in place. Raide
 ### P1.6 Resolve mixed mesh slot matching — **done**
 
 `HairAccessory` slot before Metal; `LogSlotResolution` + `debug_view 7`. Body also matches `*2_4*` atlas.
+
+### P1.7 Shadow ramp + material IDs — **done**
+
+`CharacterLook.ShadowRampTex` (8 rows, per character) replaces the flat `ShadowColor`; rows come from `ToonPreset.RampRow` / `LookSlot.RampRow` or per-pixel `LookSlot.MaterialIdTex`. Sun energy raised to `0.45` (lit band ≈ albedo) and the grade switched to Linear. Validate with `--lookdev` (`legacy` vs `ramp`, `*_back` framings) and debug views 8–10. The ID maps are heuristic; P2.1 should replace them with painted data.
+
+### P1.8 Baked face maps + head frame — **done**
+
+`tools/godot/bake_face_map.gd` bakes face maps for all three characters from the mesh (UV-aligned, mirror axis from UV symmetry, head frame from UV gradients). Raiden `HeadAxes` now follows her turned head. The old Raiden map was misaligned with the face UVs. Face preset `CastShadowStrength = 0`; Ayaka iris split into its own slot (it uses the hair texture). Shader: face front term fades just past 90° and the threshold is capped so the near half stays fully lit under a pure side light.
+
+### P1.9 Emission + glow + day backdrop — **done**
+
+Per-slot emission (`AlbedoAlpha` for Ganyu's Genshin mask, colour-derived masks for Raiden/Ayaka Visions), Godot glow at HDR threshold 1.0, blue procedural sky, grass ground, tighter default framing. `--lookdev` `legacy` vs `ramp` shows the full before/after.
+
+### P1.10 Outline normals, distance thinning, face hull — **done** (P2.2 partially)
+
+`OutlineNormalBaker` writes tangent-space smoothed normals (same-side average) + width mask to CUSTOM0 at apply time; the hull uses them, lighting does not. Width scales with viewport height and thins with distance. Signed `outline_depth_bias`; the face hull is back with `-0.012`. Remaining from P2.2: real per-vertex width data (no vertex colors in these models).
+
+### P1.11 Metal matcap — **done**
+
+View-space-normal matcap on material ID 4 (per-pixel via the ID maps), multiplied into both cel bands, plus a stepped Blinn highlight. Validate with `raiden_obi` / `ayaka_chest` × `nometal` / `ramp`.
 
 ## P2 — polish and robustness
 
@@ -100,9 +120,11 @@ Filmic plus saturation is a reasonable baseline. A Gran Turismo-style compositor
 
 Fog should not be increased globally merely to imitate a character plate. Consider a character-specific grade if atmospheric wrap is desired.
 
-### P2.6 Remove dead configuration and documentation drift
+### P2.6 Remove dead configuration and documentation drift — **done**
 
-Either implement or remove/mark:
+Removed `outline_depth_flatten` (+ `LookSlot.FlattenOutlineDepth` / `OutlineDepthFlatten`), `control_tex`, `detail_normal_tex`, `NormalThreshold`, the metallic N·H gradient (superseded by the matcap) and its `gold_metallic_gradient.tres`; `head_position` was already gone. `CaptureSceneScreenshot.cs` went from ~2000 lines of per-feature sweeps to the single auto-capture; every sweep is a `--lookdev` variant now. README / AGENTS synced with the serialized scene (sun 0.45, Linear, glow on, shadow distance 24).
+
+Original list:
 
 - `outline_depth_flatten`;
 - `head_position`;

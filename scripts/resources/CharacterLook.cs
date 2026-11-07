@@ -17,18 +17,21 @@ public readonly struct ResolvedLookSlot
 	public bool IncludeInOutlineMask { get; init; }
 	public float OutlineWidth { get; init; }
 	public float OutlineDepthBias { get; init; }
-	public bool FlattenOutlineDepth { get; init; }
-	public float OutlineDepthFlatten { get; init; }
 	public string SlotName { get; init; }
 	public int SlotIndex { get; init; }
 	public Texture2D FaceShadowTex { get; init; }
+	public Texture2D FaceNeckBlendTex { get; init; }
 	public float FaceMirrorAxis { get; init; }
 	public float FaceYawOffsetDegrees { get; init; }
 	public bool FaceForwardFlip { get; init; }
 	public bool FaceSwapSides { get; init; }
-	public Texture2D ControlTex { get; init; }
 	public Texture2D HairHighlightTex { get; init; }
-	public Texture2D DetailNormalTex { get; init; }
+	public int RampRow { get; init; }
+	public Texture2D MaterialIdTex { get; init; }
+	public EmissionSourceKind EmissionSource { get; init; }
+	public Texture2D EmissionMaskTex { get; init; }
+	public Color EmissionColor { get; init; }
+	public float EmissionStrength { get; init; }
 }
 
 /// <summary>
@@ -65,8 +68,72 @@ public partial class CharacterLook : Resource
 	[Export(PropertyHint.Range, "0.0,12.0")]
 	public float FallbackOutlineWidth { get; set; } = 1.25f;
 
-	[Export(PropertyHint.Range, "0.0,0.4")]
+	[Export(PropertyHint.Range, "-0.4,0.4")]
 	public float FallbackOutlineDepthBias { get; set; }
+
+	[ExportGroup("Shadow Ramp")]
+	/// <summary>
+	/// Genshin-style shadow ramp: one row per material ID, U = deep shadow → terminator.
+	/// Null = presets keep their flat ShadowColor.
+	/// </summary>
+	[Export]
+	public Texture2D ShadowRampTex { get; set; }
+
+	[Export(PropertyHint.Range, "1,32")]
+	public int RampRowCount { get; set; } = 8;
+
+	[ExportGroup("Metal Matcap")]
+	/// <summary>
+	/// Genshin-style metal: matcap sampled with the view-space normal on pixels whose
+	/// material ID (ramp row) is MetalMaterialId. Null = off. Needs ShadowRampTex
+	/// (the material IDs come from the ramp rows / ID maps).
+	/// </summary>
+	[Export]
+	public Texture2D MetalMatcapTex { get; set; }
+
+	[Export(PropertyHint.Range, "0,31")]
+	public int MetalMaterialId { get; set; } = 4;
+
+	[Export]
+	public Color MetalDarkColor { get; set; } = new Color(0.48f, 0.4f, 0.35f, 1.0f);
+
+	[Export]
+	public Color MetalLightColor { get; set; } = new Color(1.0f, 0.95f, 0.85f, 1.0f);
+
+	[Export(PropertyHint.Range, "0.5,3.0")]
+	public float MetalLightBoost { get; set; } = 1.45f;
+
+	[Export(PropertyHint.Range, "0.0,1.0")]
+	public float MetalStrength { get; set; } = 1.0f;
+
+	[Export]
+	public Color MetalSpecularColor { get; set; } = new Color(1.0f, 0.92f, 0.75f, 1.0f);
+
+	[Export(PropertyHint.Range, "0.0,2.0")]
+	public float MetalSpecularStrength { get; set; } = 0.7f;
+
+	[Export(PropertyHint.Range, "4.0,256.0")]
+	public float MetalShininess { get; set; } = 64.0f;
+
+	public void ApplyMetal(ShaderMaterial material)
+	{
+		bool on = MetalMatcapTex != null && ShadowRampTex != null;
+		material.SetShaderParameter(ShaderParams.UseMetalMatcap, on);
+		if (!on)
+		{
+			return;
+		}
+
+		material.SetShaderParameter(ShaderParams.MetalMatcapTex, MetalMatcapTex);
+		material.SetShaderParameter(ShaderParams.MetalMaterialId, (float)MetalMaterialId);
+		material.SetShaderParameter(ShaderParams.MetalDarkColor, MetalDarkColor);
+		material.SetShaderParameter(ShaderParams.MetalLightColor, MetalLightColor);
+		material.SetShaderParameter(ShaderParams.MetalLightBoost, MetalLightBoost);
+		material.SetShaderParameter(ShaderParams.MetalStrength, MetalStrength);
+		material.SetShaderParameter(ShaderParams.MetalSpecularColor, MetalSpecularColor);
+		material.SetShaderParameter(ShaderParams.MetalSpecularStrength, MetalSpecularStrength);
+		material.SetShaderParameter(ShaderParams.MetalShininess, MetalShininess);
+	}
 
 	[ExportGroup("Mesh / Texture")]
 	/// <summary>
@@ -91,6 +158,25 @@ public partial class CharacterLook : Resource
 	[Export(PropertyHint.Range, "0.0,2.0")]
 	public float OutlineSaturation { get; set; } = 1.15f;
 
+	/// <summary>
+	/// Bake smoothed normals into CUSTOM0 for outlined meshes (closes hull gaps at
+	/// split normals). Lighting normals are untouched.
+	/// </summary>
+	[Export]
+	public bool SmoothOutlineNormals { get; set; } = true;
+
+	/// <summary>
+	/// Distance (m) at which OutlineWidth is reached; farther lines thin as ref / depth.
+	/// </summary>
+	[Export(PropertyHint.Range, "0.1,20.0")]
+	public float OutlineReferenceDistance { get; set; } = 2.0f;
+
+	/// <summary>
+	/// Lower clamp for the distance thinning (0.45 = never below 45 % width).
+	/// </summary>
+	[Export(PropertyHint.Range, "0.0,1.0")]
+	public float OutlineMinScale { get; set; } = 0.45f;
+
 	public ResolvedLookSlot ResolveSlot(string meshName, string texturePath)
 	{
 		for (int slotIndex = 0; slotIndex < Slots.Count; slotIndex++)
@@ -111,18 +197,21 @@ public partial class CharacterLook : Resource
 					IncludeInOutlineMask = slot.IncludeInOutlineMask,
 					OutlineWidth = slot.OutlineWidth,
 					OutlineDepthBias = slot.OutlineDepthBias,
-					FlattenOutlineDepth = slot.FlattenOutlineDepth,
-					OutlineDepthFlatten = slot.OutlineDepthFlatten,
 					SlotName = slot.SlotName,
 					SlotIndex = slotIndex,
 					FaceShadowTex = slot.FaceShadowTex,
+					FaceNeckBlendTex = slot.FaceNeckBlendTex,
 					FaceMirrorAxis = slot.FaceMirrorAxis,
 					FaceYawOffsetDegrees = slot.FaceYawOffsetDegrees,
 					FaceForwardFlip = slot.FaceForwardFlip,
 					FaceSwapSides = slot.FaceSwapSides,
-					ControlTex = slot.ControlTex,
 					HairHighlightTex = slot.HairHighlightTex,
-					DetailNormalTex = slot.DetailNormalTex,
+					RampRow = slot.RampRow,
+					MaterialIdTex = slot.MaterialIdTex,
+					EmissionSource = slot.EmissionSource,
+					EmissionMaskTex = slot.EmissionMaskTex,
+					EmissionColor = slot.EmissionColor,
+					EmissionStrength = slot.EmissionStrength,
 				};
 			}
 		}
@@ -135,8 +224,6 @@ public partial class CharacterLook : Resource
 			IncludeInOutlineMask = true,
 			OutlineWidth = FallbackOutlineWidth,
 			OutlineDepthBias = FallbackOutlineDepthBias,
-			FlattenOutlineDepth = false,
-			OutlineDepthFlatten = 0.0f,
 			SlotName = "fallback",
 			SlotIndex = Math.Max(Slots.Count, 0),
 			FaceShadowTex = null,
@@ -144,9 +231,13 @@ public partial class CharacterLook : Resource
 			FaceYawOffsetDegrees = 0.0f,
 			FaceForwardFlip = false,
 			FaceSwapSides = false,
-			ControlTex = null,
 			HairHighlightTex = null,
-			DetailNormalTex = null,
+			RampRow = -1,
+			MaterialIdTex = null,
+			EmissionSource = EmissionSourceKind.Off,
+			EmissionMaskTex = null,
+			EmissionColor = Colors.White,
+			EmissionStrength = 0.0f,
 		};
 	}
 }

@@ -10,19 +10,21 @@ The Unity write-up is a reconstruction, not Hoyoverse source. It is still the cl
 
 | Feature (Mendez / Genshin look) | This project | Match |
 | --- | --- | --- |
-| Custom cel lighting (NdotL → soft step → tint) | `light_wrap` + two-sided `smoothstep` + `mix(shadow_color, lit_color, shade)` | Close |
+| Custom cel lighting (NdotL → soft step → tint) | `light_wrap` + two-sided `smoothstep` + `mix(shadow_ramp(u, material_id), lit_color, shade)` | Close |
+| Shadow ramp texture per material ID | Per-character 8-row ramp + heuristic per-pixel ID maps (no real lightmap) | Close |
 | Multiple lights | Godot `light()` runs per light | Yes |
 | Cast shadows into the cel band | `ATTENUATION` remapped, not multiplied to black | Close |
 | Outer (second) shadow band | `OuterShadow*` on hair (`0.85`) / cloth (`0.75`); face/metal/weapon off | Close |
 | Anisotropic hair | Painted streak mask + Fresnel suppress; Kajiya-Kay fallback | Close |
 | Face shadow texture (R/G lightmap) | Painted SDF on Face slot + head axes; NdotL fallback | Close |
-| Metallic (half-vector gradient / 1D matcap) | Path + shared ramp ready; Raiden metal preset uses Phong (flag off) | Partial |
+| Metallic (half-vector gradient / 1D matcap) | View-space matcap on material ID 4 (per-pixel ID maps) + stepped Blinn highlight | Close |
 | Multiply by light color | `LIGHT_COLOR * light_intensity` | Yes |
 | Fog | Scene `Environment` fog, very light | Partial |
 | Outline | Reverse-Z depth Sobel compositor (default on) + inverted hull (`NextPass`) fallback | Close |
 | Special face outline (suppress inner face edges) | Face/weapon hull-off; relative depth threshold (no fragment `DEPTH` write — that broke MSAA) | Partial |
 | Edge highlight (white Sobel rim, not Fresnel) | Compositor far-side depth edge + Y offset; cloth/hair Fresnel rim 0 | Close |
-| Custom cartoon tonemapper (Gran Turismo) | Godot Filmic (`tonemap_mode = 2`) + `adjustment_saturation = 1.1`; glow off (Phase 3 A/B; GT compositor not needed) | Partial |
+| Custom cartoon tonemapper (Gran Turismo) | Linear (`tonemap_mode = 0`) + `adjustment_saturation = 1.1`, sun energy set so lit ≈ albedo; glow on emissive parts (HDR threshold 1) | Partial |
+| Emission mask (diffuse alpha) | `LookSlot.EmissionSource` — Ganyu alpha, colour-derived Vision masks for Raiden/Ayaka | Close |
 | Dithering | Ordered Bayer 4×4 on `shade` across the terminator (hair/cloth); not in the compositor | Close |
 | Glasses parallax | Not in original Genshin; we do not have it | N/A |
 

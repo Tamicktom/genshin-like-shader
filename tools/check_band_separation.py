@@ -14,7 +14,7 @@ from pathlib import Path
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT = ROOT / "screenshots/ambient/ambient_max.png"
+DEFAULT = ROOT / "screenshots/lookdev/raiden_back_ramp.png"  # --lookdev --lookdev-framings=raiden_back --lookdev-variants=ramp
 
 
 def main() -> int:
@@ -28,7 +28,7 @@ def main() -> int:
 		return 1
 
 	im = Image.open(path).convert("RGB")
-	pixels = list(im.getdata())
+	pixels = list(im.get_flattened_data())
 
 	# Keep mid-chroma character pixels; skip saturated sky and near-black voids.
 	samples: list[float] = []

@@ -18,6 +18,12 @@ public static class ShaderParams
 	public const string UseAlphaScissor = "use_alpha_scissor";
 	public const string DoubleSided = "double_sided";
 
+	//* Emission (glow parts; source 0 = off)
+	public const string EmissionSource = "emission_source";
+	public const string EmissionMaskTex = "emission_mask_tex";
+	public const string EmissionColor = "emission_color";
+	public const string EmissionStrength = "emission_strength";
+
 	//* Cel shading
 	public const string ShadowColor = "shadow_color";
 	public const string LitColor = "lit_color";
@@ -26,10 +32,34 @@ public static class ShaderParams
 	public const string LightWrap = "light_wrap";
 	public const string UseOneSidedStep = "use_one_sided_step";
 	public const string CastShadowSoftness = "cast_shadow_softness";
+	public const string CastShadowStrength = "cast_shadow_strength";
 	public const string LightIntensity = "light_intensity";
 	public const string AmbientStrength = "ambient_strength";
 	public const string AmbientColor = "ambient_color";
 	public const string AmbientMaxBlend = "ambient_max_blend";
+
+	//* Shadow ramp (Genshin-style per-material-ID ramp; off = shadow_color)
+	public const string UseShadowRamp = "use_shadow_ramp";
+	public const string ShadowRampTex = "shadow_ramp_tex";
+	public const string RampRowCount = "ramp_row_count";
+	public const string RampRow = "ramp_row";
+	public const string MaterialIdTex = "material_id_tex";
+	public const string UseMaterialIdTex = "use_material_id_tex";
+	public const string RampShadowWidth = "ramp_shadow_width";
+	public const string RampCastPosition = "ramp_cast_position";
+	public const string RampStrength = "ramp_strength";
+
+	//* Metal matcap (view-space normal; masked by material ID)
+	public const string UseMetalMatcap = "use_metal_matcap";
+	public const string MetalMatcapTex = "metal_matcap_tex";
+	public const string MetalMaterialId = "metal_material_id";
+	public const string MetalDarkColor = "metal_dark_color";
+	public const string MetalLightColor = "metal_light_color";
+	public const string MetalLightBoost = "metal_light_boost";
+	public const string MetalStrength = "metal_strength";
+	public const string MetalSpecularColor = "metal_specular_color";
+	public const string MetalSpecularStrength = "metal_specular_strength";
+	public const string MetalShininess = "metal_shininess";
 
 	//* Outer shadow (second terminator band; strength 0 = off)
 	public const string OuterShadowColor = "outer_shadow_color";
@@ -53,11 +83,6 @@ public static class ShaderParams
 	public const string HairSpecSecondaryShift = "hair_spec_secondary_shift";
 	public const string HairSpecSecondarySize = "hair_spec_secondary_size";
 
-	//* Metallic half-vector gradient (1D ramp; flag off = Phong / Kajiya-Kay)
-	public const string UseMetallicGradient = "use_metallic_gradient";
-	public const string MetallicGradientTex = "metallic_gradient_tex";
-	public const string MetallicStrength = "metallic_strength";
-
 	//* Rim
 	public const string RimColor = "rim_color";
 	public const string RimPower = "rim_power";
@@ -69,11 +94,16 @@ public static class ShaderParams
 	public const string OutlineSaturation = "outline_saturation";
 	public const string OutlineWidth = "outline_width";
 	public const string OutlineDepthBias = "outline_depth_bias";
-	public const string OutlineDepthFlatten = "outline_depth_flatten";
+	public const string UseSmoothNormals = "use_smooth_normals";
+	public const string OutlineReferenceDistance = "outline_reference_distance";
+	public const string OutlineMinScale = "outline_min_scale";
 
 	//* Extra maps (LookSlot; missing tex = old path)
 	public const string FaceShadowTex = "face_shadow_tex";
 	public const string UseFaceShadow = "use_face_shadow";
+	public const string FaceNeckBlendTex = "face_neck_blend_tex";
+	public const string UseFaceNeckBlend = "use_face_neck_blend";
+	public const string FaceNeckCenter = "face_neck_center";
 	public const string FaceMirrorAxis = "face_mirror_axis";
 	public const string FaceShadowSoftness = "face_shadow_softness";
 	public const string FaceYawOffset = "face_yaw_offset";
@@ -81,14 +111,10 @@ public static class ShaderParams
 	public const string FaceSideSign = "face_side_sign";
 	public const string HeadForward = "head_forward";
 	public const string HeadRight = "head_right";
-	public const string ControlTex = "control_tex";
-	public const string UseControlTex = "use_control_tex";
 	public const string HairHighlightTex = "hair_highlight_tex";
 	public const string UseHairHighlight = "use_hair_highlight";
 	public const string HairHighlightBlend = "hair_highlight_blend";
 	public const string HairHighlightFresnel = "hair_highlight_fresnel";
-	public const string DetailNormalTex = "detail_normal_tex";
-	public const string UseDetailNormal = "use_detail_normal";
 
 	//* Debug diagnostics (0 = production)
 	public const string DebugView = "debug_view";

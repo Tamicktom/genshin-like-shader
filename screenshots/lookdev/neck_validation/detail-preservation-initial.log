@@ -1,0 +1,2 @@
+ayaka_rear: albedo identical=True; changed pixels=755; outside band >3/255=0: PASS
+ganyu_hip_r: albedo identical=True; changed pixels=0; outside band >3/255=0: FAIL

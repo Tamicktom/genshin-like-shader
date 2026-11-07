@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate looks/raiden_face_shadow.png as a single-channel directional map.
+"""Validate a face shadow map (default looks/face/raiden_face_shadow.png) as a single-channel directional map.
 
 Asserts the active asset is usable with the mirrored-UV face contract and
 reports a measured horizontal symmetry axis for FaceMirrorAxis.
@@ -14,7 +14,7 @@ from pathlib import Path
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT = ROOT / "looks/raiden_face_shadow.png"
+DEFAULT = ROOT / "looks/face/raiden_face_shadow.png"
 
 
 def main() -> int:
@@ -31,11 +31,11 @@ def main() -> int:
 	w, h = im.size
 	channels = im.split()
 	r = channels[0]
-	rdata = list(r.getdata())
+	rdata = list(r.get_flattened_data())
 
 	# Mask: keep pixels that are not fully empty (covers RGBA replicated maps).
 	if len(channels) >= 4:
-		alpha = list(channels[3].getdata())
+		alpha = list(channels[3].get_flattened_data())
 		mask = [a > 8 for a in alpha]
 	else:
 		mask = [v > 8 for v in rdata]
@@ -47,7 +47,7 @@ def main() -> int:
 
 	# Channel agreement: R should carry the signal; G/B may match (replicated).
 	if len(channels) >= 2:
-		gdata = list(channels[1].getdata())
+		gdata = list(channels[1].get_flattened_data())
 		diff_rg = sum(abs(a - b) for a, b, m in zip(rdata, gdata, mask) if m)
 		mean_rg = diff_rg / len(masked)
 		print(f"mean |R-G| on mask: {mean_rg:.4f}")
@@ -85,7 +85,7 @@ def main() -> int:
 	best_i = min(range(len(means)), key=lambda i: abs(means[i] - target))
 	axis_u = xs[best_i] / max(w - 1, 1)
 	print(f"edge means L={left_mean:.1f} R={right_mean:.1f}")
-	print(f"suggested FaceMirrorAxis ≈ {axis_u:.3f}")
+	print(f"value-midpoint axis ≈ {axis_u:.3f} (heuristic for linear-gradient maps; baked maps: use the axis bake_face_map.gd prints)")
 
 	directional = asc >= 3 * desc or desc >= 3 * asc
 	if not directional:

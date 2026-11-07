@@ -8,6 +8,23 @@
 [ext_resource type="Resource" path="res://materials/presets/hair.tres" id="6_hair"]
 [ext_resource type="Resource" path="res://materials/presets/metal.tres" id="8_metal"]
 [ext_resource type="Resource" path="res://materials/presets/cloth.tres" id="9_cloth"]
+[ext_resource type="Texture2D" uid="uid://b4hlompy3itq2" path="res://looks/ramps/ayaka_ramp.png" id="20_ramp"]
+[ext_resource type="Texture2D" uid="uid://jhj4qakyb44q" path="res://looks/material_id/ayaka_hair.png" id="21_id_hair"]
+[ext_resource type="Texture2D" uid="uid://cw6485lixtw5d" path="res://looks/material_id/ayaka_cloth.png" id="22_id_cloth"]
+[ext_resource type="Texture2D" uid="uid://cr8n5tfwvltha" path="res://looks/face/ayaka_face_shadow.png" id="25_faceshadow"]
+[ext_resource type="Texture2D" uid="uid://c35weetyhw4cq" path="res://looks/emission/ayaka_cloth.png" id="30_emis"]
+[ext_resource type="Texture2D" uid="uid://k63g8142id5l" path="res://materials/textures/metal_matcap.png" id="40_matcap"]
+
+[ext_resource type="Texture2D" path="res://looks/face/ayaka_neck_blend.png" id="26_neckblend"]
+
+[sub_resource type="Resource" id="slot_iris"]
+script = ExtResource("2_slot")
+SlotName = "Iris"
+NamePatterns = PackedStringArray("目")
+Preset = ExtResource("5_face")
+DoubleSided = true
+EnableOutline = false
+IncludeInOutlineMask = false
 
 [sub_resource type="Resource" id="slot_face"]
 script = ExtResource("2_slot")
@@ -16,10 +33,11 @@ NamePatterns = PackedStringArray("*面*", "*目*", "*眉*", "*睫*", "*齒*", "*
 TexturePatterns = PackedStringArray("*面*", "*Ayaka_面*")
 Preset = ExtResource("5_face")
 DoubleSided = true
-EnableOutline = false
+EnableOutline = true
+OutlineWidth = 0.9
+OutlineDepthBias = -0.012
 IncludeInOutlineMask = false
-FlattenOutlineDepth = true
-OutlineDepthFlatten = 0.85
+FaceShadowTex = ExtResource("25_faceshadow")
 
 [sub_resource type="Resource" id="slot_hair_acc"]
 script = ExtResource("2_slot")
@@ -27,6 +45,7 @@ SlotName = "HairAccessory"
 NamePatterns = PackedStringArray("*髮饰*", "*发饰*")
 Preset = ExtResource("6_hair")
 DoubleSided = true
+MaterialIdTex = ExtResource("21_id_hair")
 
 [sub_resource type="Resource" id="slot_hair"]
 script = ExtResource("2_slot")
@@ -35,12 +54,17 @@ NamePatterns = PackedStringArray("*髮*", "*发*", "*前髮*")
 TexturePatterns = PackedStringArray("*发*", "*Ayaka_发*")
 Preset = ExtResource("6_hair")
 DoubleSided = true
+MaterialIdTex = ExtResource("21_id_hair")
 
 [sub_resource type="Resource" id="slot_metal"]
 script = ExtResource("2_slot")
 SlotName = "Metal"
 NamePatterns = PackedStringArray("*神之眼*")
 Preset = ExtResource("8_metal")
+EmissionSource = 2
+EmissionMaskTex = ExtResource("30_emis")
+EmissionColor = Color(0.75, 0.95, 1, 1)
+EmissionStrength = 3.0
 
 [sub_resource type="Resource" id="slot_body"]
 script = ExtResource("2_slot")
@@ -49,6 +73,10 @@ NamePatterns = PackedStringArray("*肌*")
 TexturePatterns = PackedStringArray("*肌*", "*Ayaka_肌*")
 Preset = ExtResource("9_cloth")
 OutlineDepthBias = 0.003
+RampRow = 0
+
+FaceShadowTex = ExtResource("25_faceshadow")
+FaceNeckBlendTex = ExtResource("26_neckblend")
 
 [sub_resource type="Resource" id="slot_cloth"]
 script = ExtResource("2_slot")
@@ -57,11 +85,19 @@ NamePatterns = PackedStringArray("*服*", "*裙*", "*褲*", "*帶*", "*結*", "*
 TexturePatterns = PackedStringArray("*服*", "*Ayaka_服*")
 Preset = ExtResource("9_cloth")
 DoubleSided = true
+MaterialIdTex = ExtResource("22_id_cloth")
+EmissionSource = 2
+EmissionMaskTex = ExtResource("30_emis")
+EmissionColor = Color(0.75, 0.95, 1, 1)
+EmissionStrength = 3.0
 
 [resource]
 script = ExtResource("1_look")
 DisplayName = "Kamisato Ayaka"
 ToonShader = ExtResource("3_toon")
 OutlineShader = ExtResource("4_outline")
-Slots = Array[ExtResource("2_slot")]([SubResource("slot_face"), SubResource("slot_hair_acc"), SubResource("slot_hair"), SubResource("slot_metal"), SubResource("slot_body"), SubResource("slot_cloth")])
+Slots = Array[ExtResource("2_slot")]([SubResource("slot_iris"), SubResource("slot_face"), SubResource("slot_hair_acc"), SubResource("slot_hair"), SubResource("slot_metal"), SubResource("slot_body"), SubResource("slot_cloth")])
 FallbackPreset = ExtResource("9_cloth")
+ShadowRampTex = ExtResource("20_ramp")
+RampRowCount = 8
+MetalMatcapTex = ExtResource("40_matcap")

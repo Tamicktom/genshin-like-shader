@@ -25,3 +25,4 @@ HairSpecSecondarySize = 24.0
 RimColor = Color(0.7, 0.78, 1, 1)
 RimPower = 4.0
 RimStrength = 0.08
+RampRow = 6

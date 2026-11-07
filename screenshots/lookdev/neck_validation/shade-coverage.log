@@ -1,0 +1,7 @@
+image: /run/media/tamicktom/E/projetos/genshin-like-shader/screenshots/lookdev/raiden_full_shade.png
+grayscale shade pixels: 154271 / 921600 (16.7%)
+shade <= 0.08: 19681 (12.8%)
+shade >= 0.95: 122165 (79.2%)
+transition 0.1–0.9: 9868 (6.4%)
+min/max/mean: 0.000 / 1.000 / 0.845
+PASS: non-trivial deep-shadow coverage
