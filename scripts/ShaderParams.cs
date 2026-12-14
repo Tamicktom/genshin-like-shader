@@ -37,6 +37,11 @@ public static class ShaderParams
 	public const string AmbientStrength = "ambient_strength";
 	public const string AmbientColor = "ambient_color";
 	public const string AmbientMaxBlend = "ambient_max_blend";
+	public const string UseSceneLighting = "use_scene_lighting";
+	public const string SkyFill = "sky_fill";
+	public const string GroundFill = "ground_fill";
+	public const string FillStrength = "fill_strength";
+	public const string SunRimStrength = "sun_rim_strength";
 
 	//* Shadow ramp (Genshin-style per-material-ID ramp; off = shadow_color)
 	public const string UseShadowRamp = "use_shadow_ramp";
@@ -111,6 +116,8 @@ public static class ShaderParams
 	public const string FaceSideSign = "face_side_sign";
 	public const string HeadForward = "head_forward";
 	public const string HeadRight = "head_right";
+	public const string DetailMode = "detail_mode";
+	public const string DetailTex = "detail_tex";
 	public const string HairHighlightTex = "hair_highlight_tex";
 	public const string UseHairHighlight = "use_hair_highlight";
 	public const string HairHighlightBlend = "hair_highlight_blend";

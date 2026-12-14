@@ -25,6 +25,8 @@ public readonly struct ResolvedLookSlot
 	public float FaceYawOffsetDegrees { get; init; }
 	public bool FaceForwardFlip { get; init; }
 	public bool FaceSwapSides { get; init; }
+	public DetailMode Detail { get; init; }
+	public Texture2D DetailTex { get; init; }
 	public Texture2D HairHighlightTex { get; init; }
 	public int RampRow { get; init; }
 	public Texture2D MaterialIdTex { get; init; }
@@ -177,7 +179,7 @@ public partial class CharacterLook : Resource
 	[Export(PropertyHint.Range, "0.0,1.0")]
 	public float OutlineMinScale { get; set; } = 0.45f;
 
-	public ResolvedLookSlot ResolveSlot(string meshName, string texturePath)
+	public ResolvedLookSlot ResolveSlot(string meshName, string texturePath, string materialName)
 	{
 		for (int slotIndex = 0; slotIndex < Slots.Count; slotIndex++)
 		{
@@ -187,7 +189,7 @@ public partial class CharacterLook : Resource
 				continue;
 			}
 
-			if (slot.Matches(meshName, texturePath))
+			if (slot.Matches(meshName, texturePath, materialName))
 			{
 				return new ResolvedLookSlot
 				{
@@ -205,6 +207,8 @@ public partial class CharacterLook : Resource
 					FaceYawOffsetDegrees = slot.FaceYawOffsetDegrees,
 					FaceForwardFlip = slot.FaceForwardFlip,
 					FaceSwapSides = slot.FaceSwapSides,
+					Detail = slot.Detail,
+					DetailTex = slot.DetailTex,
 					HairHighlightTex = slot.HairHighlightTex,
 					RampRow = slot.RampRow,
 					MaterialIdTex = slot.MaterialIdTex,

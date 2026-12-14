@@ -1,16 +1,15 @@
 #!/usr/bin/env python3
-"""Derive per-pixel material-ID maps from albedo atlases (heuristic).
+"""Derive per-pixel material-ID maps from character atlases.
 
-The source models ship without Genshin's lightmap, so the ramp row for each
-pixel is guessed from albedo colour. The output is a greyscale PNG in the same
-UV layout as the albedo, with R = id * 32 (decoded in genshin_toon.gdshader as
+Raiden uses reviewed UV regions. Other models use albedo colour heuristics.
+The greyscale PNG follows the albedo UV layout, with R = id * 32 (decoded as
 round(r * 255 / 32)). Import it lossless, without mipmaps.
 
 IDs match tools/generate_shadow_ramps.py:
 	0 skin   1 hair   2 cloth light   3 cloth dark
 	4 metal  5 accent (red/warm)      6 neutral   7 face
 
-Two classifiers:
+Fallback classifiers:
 - "body": skin / gold / red / dark cloth / light cloth;
 - "hair": gold / red stay as accessories, everything else is hair.
 
@@ -86,8 +85,86 @@ def classify(rgb: tuple[int, int, int], mode: str) -> int:
 	return CLOTH_DARK if v < 0.3 else CLOTH_LIGHT
 
 
-def build(src: Path, mode: str) -> Image.Image:
+def raiden_ids(albedo: Image.Image, stem: str) -> Image.Image:
+	"""Data masks for the 1024px GLB atlases. Coordinates are texels from top left.
+
+	Body, Dress and Legs share a layout but use different islands. Restrict
+	colour tests to their respective UV regions, at native resolution. In
+	particular the warm swirls in the sleeves are embroidery, never skin.
+	"""
+	if albedo.size != (1024, 1024):
+		raise ValueError(f"{stem}: review UV regions for {albedo.size}")
+	is_hair = stem == "raiden_hair"
+	ids = Image.new("L", albedo.size, HAIR if is_hair else CLOTH_LIGHT)
+	pixels = ids.load()
+	rgb = albedo.load()
+
+	def region(box, material, predicate=None):
+		x0, y0, x1, y1 = box
+		for y in range(y0, y1):
+			for x in range(x0, x1):
+				if predicate is None or predicate(*rgb[x, y]):
+					pixels[x, y] = material
+
+	def gold(r, g, b):
+		return r > b + 18 and g > b + 6 and r >= g
+
+	def red(r, g, b):
+		return r > g + 32 and g < 90 and b < r
+
+	if is_hair:
+		# Accs and Hair_Accs share this atlas with the braid. Keep the silk
+		# tassel, red cords and the iris island out of the reflection mask.
+		for box in [(360, 0, 900, 87), (496, 87, 854, 279), (792, 279, 888, 297),
+					(922, 211, 1024, 328), (626, 267, 680, 318), (830, 470, 1024, 563)]:
+			region(box, METAL, gold)
+		region((681, 280, 789, 465), CLOTH_LIGHT, gold)
+		for box in [(150, 120, 205, 300), (360, 0, 580, 44), (570, 85, 753, 161),
+					(370, 300, 440, 364), (890, 559, 980, 768)]:
+			region(box, ACCENT, red)
+		return ids
+
+	if stem == "raiden_dress":
+		region((736, 492, 770, 590), ACCENT)
+		return ids
+
+	# Stockings, gloves and the dark bodice stay on the dark fabric row,
+	# including highlights painted into the albedo.
+	region((397, 175, 738, 590), CLOTH_DARK)
+	region((839, 0, 1024, 590), CLOTH_DARK)
+	region((802, 159, 839, 590), CLOTH_DARK)
+	region((730, 292, 802, 590), CLOTH_DARK)
+	region((370, 479, 606, 700), CLOTH_DARK)
+	region((575, 588, 700, 676), CLOTH_DARK)
+
+	def skin(r, g, b):
+		return r > 192 and g > 138 and b > 122 and r > b + 8 and g + 6 >= b
+
+	for box in [(465, 136, 732, 291), (602, 291, 730, 475), (506, 452, 599, 589),
+				(604, 482, 655, 549), (590, 553, 705, 680), (730, 365, 1024, 511)]:
+		region(box, SKIN, skin)
+	# Ear interiors and the neck tattoo share the surrounding skin shading.
+	region((609, 151, 695, 192), SKIN)
+	region((567, 146, 604, 184), SKIN)
+	if stem == "raiden_legs":
+		return ids
+
+	# Gold armour, clasps and Vision settings. The gold decorations on the
+	# bow and kimono remain cloth. Keep the gems themselves non-metallic.
+	for box in [(396, 178, 539, 457), (701, 277, 795, 394), (680, 586, 783, 709),
+				(400, 607, 560, 700), (454, 699, 552, 796), (961, 0, 1024, 169),
+				(930, 816, 1024, 999), (846, 753, 940, 799)]:
+		region(box, METAL, gold)
+	for box in [(394, 52, 606, 122), (725, 53, 838, 286), (401, 507, 510, 622),
+				(756, 586, 1024, 806), (500, 819, 1024, 952), (635, 950, 744, 1017)]:
+		region(box, ACCENT, red)
+	return ids
+
+
+def build(src: Path, stem: str, mode: str) -> Image.Image:
 	albedo = Image.open(src).convert("RGB")
+	if stem.startswith("raiden_"):
+		return raiden_ids(albedo, stem)
 	# Classify a quarter-res copy (speed + less JPEG-ish noise), then upscale nearest.
 	small = albedo.resize((albedo.width // 4, albedo.height // 4), Image.Resampling.BOX)
 	ids = Image.new("L", small.size)
@@ -102,7 +179,7 @@ def main() -> None:
 	preview = "--preview" in sys.argv
 	OUT_DIR.mkdir(parents=True, exist_ok=True)
 	for rel, stem, mode in JOBS:
-		ids = build(ROOT / rel, mode)
+		ids = build(ROOT / rel, stem, mode)
 		encoded = ids.point(lambda i: i * 32)
 		out = OUT_DIR / f"{stem}.png"
 		encoded.save(out)

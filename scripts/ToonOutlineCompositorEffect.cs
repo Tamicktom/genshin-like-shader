@@ -106,6 +106,14 @@ public partial class ToonOutlineCompositorEffect : CompositorEffect
 		_characterMaskViewportTexture = viewportTexture;
 	}
 
+	// The resource can outlive the scene and its SubViewport. Release RIDs
+	// while the render thread is still running, before engine shutdown.
+	internal void ReleaseMask(ViewportTexture texture)
+	{
+		if (_characterMaskViewportTexture == texture)
+			RenderingServer.CallOnRenderThread(Callable.From(CleanupGpu));
+	}
+
 	public override void _Notification(int what)
 	{
 		if (what == NotificationPredelete)

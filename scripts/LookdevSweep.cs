@@ -32,7 +32,7 @@ public partial class LookdevSweep : Node
 	[Export]
 	public int SettleFrames { get; set; } = 10;
 
-	private readonly record struct Framing(
+	internal readonly record struct Framing(
 		string Name,
 		string Target,
 		bool UseFocus,
@@ -78,7 +78,7 @@ public partial class LookdevSweep : Node
 		["env:fog_enabled"] = false,
 		["env:adjustment_saturation"] = 1.0f,
 		["env:glow_enabled"] = false,
-		["comp:Enabled"] = false,
+		["comp:enabled"] = false,
 	};
 
 	private static Dictionary<string, Godot.Variant> Albedo(bool neckBlend = true)
@@ -88,6 +88,8 @@ public partial class LookdevSweep : Node
 			[ShaderParams.LightIntensity] = 0.0f,
 			[ShaderParams.AmbientStrength] = 1.0f,
 			[ShaderParams.AmbientColor] = Colors.White,
+			[ShaderParams.UseSceneLighting] = false,
+			[ShaderParams.DetailMode] = 0,
 			[ShaderParams.SpecularStrength] = 0.0f,
 			[ShaderParams.RimStrength] = 0.0f,
 			[ShaderParams.UseMetalMatcap] = false,
@@ -187,6 +189,14 @@ public partial class LookdevSweep : Node
 		}
 	}
 
+	private static Dictionary<string, Godot.Variant> SunsetScene() => new()
+	{
+		["ground:shader_parameter/upper"] = RaidenStudio.Sunset.Upper,
+		["ground:shader_parameter/lower"] = RaidenStudio.Sunset.Lower,
+		["sun:light_color"] = RaidenStudio.Sunset.Sun,
+		["sun:light_energy"] = RaidenStudio.Sunset.Energy,
+	};
+
 	private static LookVariant[] BuildVariants()
 	{
 		return new[]
@@ -196,12 +206,22 @@ public partial class LookdevSweep : Node
 				[ShaderParams.UseShadowRamp] = false,
 			}),
 			new LookVariant("ramp", new Dictionary<string, Godot.Variant>()),
+			new LookVariant("p0", new() { [ShaderParams.DetailMode] = 0, [ShaderParams.UseSceneLighting] = false }),
+			new LookVariant("p1", new() { [ShaderParams.UseSceneLighting] = false }),
+			new LookVariant("sunset", new(), SunsetScene()),
+			new LookVariant("sunset_p1", new() { [ShaderParams.UseSceneLighting] = false }, SunsetScene()),
+			new LookVariant("nofill", new() { [ShaderParams.FillStrength] = 0.0f }),
+			new LookVariant("nosunrim", new() { [ShaderParams.SunRimStrength] = 0.0f }),
+			new LookVariant("dbg_fill", new() { [ShaderParams.DebugView] = 14 }, Neutral()),
+			new LookVariant("dbg_sunrim", new() { [ShaderParams.DebugView] = 15 }, Neutral()),
+			new LookVariant("dbg_detail", new() { [ShaderParams.DebugView] = 13 }, Neutral()),
 			new LookVariant("albedo", Albedo(), Neutral()),
 			new LookVariant("albedo_noneckblend", Albedo(false), Neutral()),
 			// Pre-ramp baseline: flat ShadowColor, face self-shadow, no glow, old
 			// sun / Filmic grade and the old lavender sky + grey ground (face maps stay baked).
 			new LookVariant("legacy", new Dictionary<string, Godot.Variant>
 			{
+				[ShaderParams.UseSceneLighting] = false,
 				[ShaderParams.UseShadowRamp] = false,
 				[ShaderParams.UseFaceNeckBlend] = false,
 				[ShaderParams.EmissionStrength] = 0.0f,
@@ -219,11 +239,11 @@ public partial class LookdevSweep : Node
 			// Hair / dither / ambient (formerly --hair-ab / --dither-ab / --ambient-ab).
 			new LookVariant("nohairmask", new() { [ShaderParams.UseHairHighlight] = false }),
 			new LookVariant("dither", new() { [ShaderParams.DitherStrength] = 0.04f }),
-			new LookVariant("ambient_zero", new() { [ShaderParams.AmbientStrength] = 0.0f, [ShaderParams.AmbientMaxBlend] = 0.0f }),
+			new LookVariant("ambient_zero", new() { [ShaderParams.AmbientStrength] = 0.0f, [ShaderParams.FillStrength] = 0.0f, [ShaderParams.AmbientMaxBlend] = 0.0f }),
 			new LookVariant("ambient_add", new() { [ShaderParams.AmbientStrength] = 0.2f, [ShaderParams.AmbientMaxBlend] = 0.0f }),
 			// Outline ownership (formerly --outline-ab): hull vs screen-space compositor.
 			new LookVariant("nohull", new() { ["outline:" + ShaderParams.OutlineWidth] = 0.0f }),
-			new LookVariant("nocomp", new(), new() { ["comp:Enabled"] = false }),
+			new LookVariant("nocomp", new(), new() { ["comp:enabled"] = false }),
 			new LookVariant("comp_unmasked", new(), new() { ["comp:UseCharacterMask"] = false, ["comp:EnvironmentOutlineStrength"] = 1.0f }),
 			new LookVariant("comp_mask", new(), new() { ["comp:DebugMode"] = (int)ToonOutlineCompositorEffect.OutlineDebugMode.CharacterMask }),
 			new LookVariant("nohighlight", new(), new() { ["comp:HighlightStrength"] = 0.0f }),
@@ -270,6 +290,7 @@ public partial class LookdevSweep : Node
 			{
 				[ShaderParams.FaceShadowTex] = GD.Load<Texture2D>("res://looks/raiden_face_shadow.png"),
 				[ShaderParams.FaceMirrorAxis] = 0.5f,
+				[ShaderParams.DetailMode] = 0,
 			}),
 			new LookVariant("noface", new Dictionary<string, Godot.Variant>
 			{
@@ -315,6 +336,7 @@ public partial class LookdevSweep : Node
 	private Node3D _characters;
 	private int _index;
 	private int _settle = -1;
+	private bool _failed;
 
 	public override void _Ready()
 	{
@@ -324,9 +346,24 @@ public partial class LookdevSweep : Node
 			return;
 		}
 
+		// Stop rotation before the first frame. Even one variable-duration
+		// spin followed by Euler decomposition can perturb the model scale.
+		foreach (Node child in GetNode<Node3D>(CharactersPath).GetChildren())
+		{
+			if (child is not Node3D character) continue;
+			character.Rotation = Vector3.Zero;
+			foreach (Node sub in character.GetChildren())
+			{
+				if (sub is SpinY)
+					sub.ProcessMode = ProcessModeEnum.Disabled;
+			}
+		}
+
 		HashSet<string> variantFilter = ArgList("--lookdev-variants=");
 		HashSet<string> framingFilter = ArgList("--lookdev-framings=");
-		foreach (Framing framing in AllFramings())
+		bool studio = GetParent() is RaidenStudio;
+		var variants = BuildVariants();
+		foreach (Framing framing in studio ? RaidenStudio.Views : AllFramings())
 		{
 			// Face sweeps are opt-in (by name or prefix) so a plain --lookdev stays short.
 			bool isFace = framing.Name.Contains("_face_", StringComparison.Ordinal);
@@ -338,8 +375,13 @@ public partial class LookdevSweep : Node
 				continue;
 			}
 
-			foreach (LookVariant variant in BuildVariants())
+			foreach (LookVariant variant in variants)
 			{
+				// The studio has a seamless backdrop instead of the demo sky and ground.
+				if (studio && variant.Name is ("legacy" or "stone"))
+					continue;
+				if (!studio && variant.Name is ("sunset" or "sunset_p1"))
+					continue;
 				if (variantFilter.Count > 0 && !variantFilter.Contains(variant.Name))
 				{
 					continue;
@@ -347,6 +389,13 @@ public partial class LookdevSweep : Node
 
 				_shots.Add((framing, variant));
 			}
+		}
+
+		if (_shots.Count == 0)
+		{
+			GD.PushError("lookdev: no matching framings or variants for this scene");
+			SetProcess(false);
+			GetTree().Quit(1);
 		}
 	}
 
@@ -360,7 +409,13 @@ public partial class LookdevSweep : Node
 		if (_index >= _shots.Count)
 		{
 			SetProcess(false);
-			GetTree().Quit();
+			RestoreParams();
+			// Drop temporary texture references before the render server shuts down.
+			_shots.Clear();
+			_materials.Clear();
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+			GetTree().Quit(_failed ? 1 : 0);
 			return;
 		}
 
@@ -407,22 +462,6 @@ public partial class LookdevSweep : Node
 
 		_environment = GetNodeOrNull<WorldEnvironment>(EnvironmentPath)?.Environment;
 
-		// Freeze turntables and face every character toward +Z.
-		foreach (Node child in _characters.GetChildren())
-		{
-			if (child is Node3D character)
-			{
-				character.Rotation = Vector3.Zero;
-				foreach (Node sub in character.GetChildren())
-				{
-					if (sub is SpinY)
-					{
-						sub.ProcessMode = ProcessModeEnum.Disabled;
-					}
-				}
-			}
-		}
-
 		GD.Print($"lookdev: {_shots.Count} shots, {_materials.Count} toon materials");
 		foreach (Node child in _characters.GetChildren())
 		{
@@ -466,9 +505,12 @@ public partial class LookdevSweep : Node
 					"comp" => FindOutlineEffect(),
 					_ => null,
 				};
-				if (sceneObject == null || parts.Length < 2)
+				// Godot silently ignores Set() for misspelled properties. Require
+				// a readable original value for every scene override we restore.
+				if (sceneObject == null || parts.Length < 2 || sceneObject.Get(parts[1]).VariantType == Variant.Type.Nil)
 				{
-					GD.PushWarning($"lookdev: unknown scene key {key}");
+					GD.PushError($"lookdev: unknown scene key {key}");
+					_failed = true;
 					continue;
 				}
 
@@ -505,13 +547,18 @@ public partial class LookdevSweep : Node
 			? CharactersPath.ToString()
 			: $"{CharactersPath}/{f.Target}";
 		_camera.TargetPath = _camera.GetPathTo(GetNode(target));
-		_camera.UseFocus = f.UseFocus;
-		_camera.FocusHeightFraction = f.FocusHeightFraction;
-		_camera.FocusRadius = f.FocusRadius;
-		_camera.Padding = f.Padding;
-		_camera.YawDegrees = f.YawDegrees;
-		_camera.PitchDegrees = f.PitchDegrees;
-		_camera.FrameTarget();
+		FrameCamera(_camera, f);
+	}
+
+	internal static void FrameCamera(FrameCharacterCamera camera, Framing f)
+	{
+		camera.UseFocus = f.UseFocus;
+		camera.FocusHeightFraction = f.FocusHeightFraction;
+		camera.FocusRadius = f.FocusRadius;
+		camera.Padding = f.Padding;
+		camera.YawDegrees = f.YawDegrees;
+		camera.PitchDegrees = f.PitchDegrees;
+		camera.FrameTarget();
 	}
 
 	/// <summary>
@@ -622,20 +669,22 @@ public partial class LookdevSweep : Node
 
 	private void Capture(string relative)
 	{
-		Image image = GetViewport().GetTexture()?.GetImage();
+		using Image image = GetViewport().GetTexture()?.GetImage();
 		if (image == null)
 		{
 			GD.PushError("lookdev: viewport image was null");
+			_failed = true;
 			return;
 		}
 
 		string path = ProjectSettings.GlobalizePath($"res://screenshots/{relative}");
 		DirAccess.MakeDirRecursiveAbsolute(path.GetBaseDir());
 		Error error = image.SavePng(path);
+		_failed |= error != Error.Ok;
 		GD.Print(error == Error.Ok ? $"lookdev: saved {relative}" : $"lookdev: save failed {error} {relative}");
 	}
 
-	private static void CollectToonMaterials(Node node, List<ShaderMaterial> result)
+	internal static void CollectToonMaterials(Node node, List<ShaderMaterial> result)
 	{
 		if (node is MeshInstance3D mesh && mesh.Mesh != null)
 		{

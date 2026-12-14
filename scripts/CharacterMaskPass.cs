@@ -33,6 +33,13 @@ public partial class CharacterMaskPass : Node
 	private Camera3D _sourceCamera;
 	private ViewportTexture _maskTexture;
 	private Rid _maskRdTexture;
+	private ToonOutlineCompositorEffect _outline;
+
+	public override void _ExitTree()
+	{
+		_outline?.ReleaseMask(_maskTexture);
+		_outline = null;
+	}
 
 	public ViewportTexture MaskTexture => _maskTexture;
 
@@ -194,6 +201,7 @@ public partial class CharacterMaskPass : Node
 		{
 			if (effect is ToonOutlineCompositorEffect outline)
 			{
+				_outline = outline;
 				outline.SetCharacterMaskTexture(maskRid, _maskTexture);
 			}
 		}

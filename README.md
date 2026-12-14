@@ -22,6 +22,64 @@ Engine: **Godot 4.7 .NET** (Forward Plus). Main scene is set in `project.godot`.
 
 The demo characters slow-spin via `SpinY.cs` so lighting and outlines can be judged from every angle.
 
+## Raiden reference studio
+
+Open [raiden_studio.tscn](scenes/raiden_studio.tscn) and press **F6**. F5 keeps the original lineup. The studio starts with a blue-grey backdrop and a cool key light at −53° yaw, 24° elevation and energy 0.45. Rotation starts paused.
+
+| Control | Effect |
+| --- | --- |
+| 1 / 2 / 3 | [Portrait](screenshots/lookdev/raiden_studio_ramp.png) / [face](screenshots/lookdev/raiden_studio_face_ramp.png) / [full body](screenshots/lookdev/raiden_studio_full_ramp.png) |
+| 4 | [Backlit face](screenshots/lookdev/raiden_studio_back_ramp.png) with the sun at 126° yaw and 18° elevation |
+| Arrow keys | Move the light horizontally or vertically |
+| Left mouse drag | Orbit the camera |
+| Space | Toggle turntable |
+| E | Switch between the cool studio and [sunset](screenshots/lookdev/raiden_studio_face_sunset.png) without moving the sun |
+| L | Compare P2 with [P1](screenshots/lookdev/raiden_studio_face_p1.png) at the same camera and light |
+| D | Compare P2 with [P0](screenshots/lookdev/raiden_studio_face_p0.png) |
+| R | Reset camera, lighting, palette and pose, and restore P2 |
+
+The same four views run through `LookdevSweep`. Build the C# project and import assets before running from the CLI.
+
+```bash
+"$GODOT" --path . res://scenes/raiden_studio.tscn -- --lookdev --lookdev-variants=ramp,p0,p1,nofill,nosunrim,sunset,sunset_p1,dbg_detail,dbg_fill,dbg_sunrim,nocomp,nometal,dbg_slot,rampid,metalmask,shade
+python3 tools/check_raiden_studio.py
+```
+
+The test samples fixed regions at 1280×720 for both irises, bangs, sleeve, skin and the gold clasp. It verifies that the rim follows the light across the head, the iris stays stable, and sunset fill changes the shaded cheek more than the lit one. Use `raiden_studio`, `raiden_studio_face`, `raiden_studio_full` and `raiden_studio_back` to select views. Run `legacy` and `stone` in the main scene, which owns the procedural sky and ground.
+
+Regenerate diagnostics made before the compositor toggle fix. Neutral captures and `nocomp` now switch off the depth compositor while the material hull remains active. `check_band_separation.py` requires the matching `shade` capture to identify lit and shadowed samples independently of their final brightness.
+
+### Scene lighting (P2)
+
+Raiden opts in through the **Scene Lighting** fields on her `ApplyCharacterLook` instance. In the lineup, `FillSky` references the procedural sky and `FillSurface` references the ground material. In the studio, the paper material supplies both colours. Other characters keep the preset lighting when `FillSurface` is empty.
+
+The shader blends skylight and ground bounce according to the world-space normal. It uses a fixed blend for skin to preserve the face drawing and jaw transition. The iris keeps its P1 material. The directional rim follows the projected light vector and fades on occluded surfaces and front-facing areas. This is a stylised two-colour approximation of indirect light. Nearby objects do not contribute bounce.
+
+| Control | A/B variant | Diagnostic |
+| --- | --- | --- |
+| `FillStrength` | `nofill` | `dbg_fill` (14) shows the ambient floor before albedo |
+| `SunRimStrength` | `nosunrim` | `dbg_sunrim` (15) shows the directional mask |
+
+`ramp` uses P2. `p1` disables both lighting changes. Studio-only `sunset` and `sunset_p1` compare them under the same warm key and violet sky. The `albedo` views disable scene lighting and detail controls.
+
+### Raiden lighting details (P1)
+
+`p0` disables both scene lighting and the optional `LookSlot.Detail` controls. The [dbg_detail capture](screenshots/lookdev/raiden_studio_dbg_detail.png) shows the raw RGB masks in debug view 13.
+
+| Map in `looks/details` | Slot mode | Channels |
+| --- | --- | --- |
+| `raiden_face.png` | Face | R sets the directional shadow threshold across the cheek and nose. G blends it into the original bake and falls to zero before the jaw. B defines the nose highlight. All three follow the light-side mirror. |
+| `raiden_head.png` | Iris | B darkens the upper iris, lifts the lower crescent and isolates the catchlights. The pupil has its own neutral UV island. |
+| `raiden_head.png` | Surface | R adds segmented highlights on the hair. The strokes stay on their UV islands and their brightness follows the light and view. G controls the polish on metal fittings. |
+| `raiden_body.png` | Surface | G controls polish on the armour and settings. Only metal ID 4 receives the effect, so the broad weights can use a 256×256 map. |
+
+Edit the cross sections and shapes in [generate_raiden_details.py](tools/generate_raiden_details.py) using 1024×1024 atlas coordinates. These controls are independent of the albedo and the face bake. The existing material IDs still use local colour tests. Recheck the UV layout if replacing the model.
+
+```bash
+python3 tools/generate_raiden_details.py
+"$GODOT" --path . --headless --import
+```
+
 ## Project layout
 
 ```text
@@ -38,6 +96,7 @@ materials/textures/       Shared metal matcap
 materials/compositor/     ToonOutlineCompositorEffect resource
 scenes/
   main.tscn               Playable demo scene (character lineup)
+  raiden_studio.tscn      Isolated Raiden reference scene
   raiden-shogun.tscn      Character + look applicator + spin
   ayaka.tscn              Character + look applicator + spin
   ganyu.tscn              Character + look applicator + spin
@@ -122,7 +181,7 @@ Spatial shader, opaque depth write. Rasterizer is `cull_disabled`; solid parts s
 - Optional ordered Bayer dither on `shade` across the terminator only (`dither_strength`; hair/cloth on, face/metal/weapon off).
 - Cast shadows from the light’s shadow map are remapped through `cast_shadow_softness` into the same cel tint (not multiplied to black).
 - Hair can use a painted highlight mask (`HairHighlightTex`) gated by shade with Fresnel suppress; Kajiya-Kay remains the fallback when no mask is bound.
-- Light-side rim, gated by the cel shade (cloth/hair rim zeroed so the compositor edge highlight owns the anime rim).
+- Light-side Fresnel rim gated by cel shade. The optional P2 directional rim works independently of this preset effect and of the compositor edge highlight.
 
 Important: the material stays in the **opaque** pipeline. Assigning `ALPHA` would push meshes into transparency sorting and can make the character look “see-through”.
 
@@ -145,7 +204,7 @@ Wired as `material.NextPass` when the resolved slot has `EnableOutline = true`.
 For each surface:
 
 1. Reads the active material’s albedo texture/color.
-2. Resolves the first matching `LookSlot` from the assigned `CharacterLook` (node name or texture path wildcards).
+2. Resolves the first matching `LookSlot` by node name or texture path. When set, `SourceMaterialName` must also match the imported material name exactly.
 3. Builds a `ShaderMaterial` with the look’s toon shader, stamps albedo, applies the slot’s `ToonPreset`.
 4. Optionally builds an outline `ShaderMaterial` and sets it as `NextPass`.
 5. Assigns the stack as a surface override (original mesh materials stay untouched on disk).
@@ -154,18 +213,20 @@ For each surface:
 
 | Slot | Typical match | Notes |
 | --- | --- | --- |
-| Face | `*face*`, `*eye*`, `*teeth*`, `*2_0.png`, `*gltf_embedded_0*` | Warm terminator, face shadow map, double-sided, **no outline**, excluded from outline mask |
+| Face | `*face*`, `*eye*`, `*teeth*`, `*2_0.png`, `*gltf_embedded_0*` | Warm terminator, face shadow map, double-sided, thin hull, excluded from outline mask |
 | Weapon | `*katana*`, `*2_5.png`, `*gltf_embedded_5*` | Blinn-Phong metal, double-sided, **no outline** |
 | HairAccessory | `*hair_accs*` (before Metal) | Hair preset + highlight mask (was incorrectly metal) |
 | Metal | `*accs*` / `*acc*` | Metal preset; hair-atlas ID map so only gold pixels get the matcap; outline on |
+| Iris | `material_4` on the hair atlas, before Hair | Face ramp, minimum ambient fill 0.79, no hair mask, hull or specular. Verify this binding if the GLB is re-exported. |
 | Hair | `*hair*`, `*2_1.png`, `*gltf_embedded_1*` | Cool shadow, highlight mask (Kajiya-Kay fallback), double-sided |
 | Dress | `*dress*` | Cloth preset, double-sided |
-| Body | `*body*`, `*2_2*`, `*2_4*` | Cloth preset, `OutlineDepthBias = 0.003` |
+| Body | `*body*`, `*2_2*` | Cloth preset with body ID map and neck projection |
+| Legs | `*2_4*` | Cloth preset with separate ID map and neck projection |
 | Fallback | everything else | Cloth preset, outline on |
 
 The face draws a thin hull (`OutlineWidth = 0.9`, `OutlineDepthBias = -0.012`): the negative offset keeps it to the jaw/cheek silhouette (the old positive-bias hull turned into a dark oval over the forehead). The weapon still skips the hull (a hull on the thin blade reads as a hollow sword).
 
-Shared presets live under `materials/presets/` (`face`, `hair`, `cloth`, `metal`, `weapon`).
+Shared presets live under `materials/presets/` (`face`, `iris`, `hair`, `cloth`, `metal`, `weapon`).
 
 ## Useful knobs
 
@@ -233,7 +294,7 @@ Genshin tints the shadow side through a ramp texture with one row per material I
 | 6 | neutral |
 | 7 | face |
 
-The ramps are authored in `tools/generate_shadow_ramps.py` (shared base rows + per-character overrides). The ID maps come from `tools/generate_material_id.py`, a colour heuristic over the albedo (the source models ship without Genshin lightmaps). It is imperfect: beige/gold trims sometimes read as skin. Paint over the PNGs when it matters. Debug views `8` (ramp U), `9` (ramp colour) and `10` (material-ID palette) show the inputs.
+The ramps are authored in `tools/generate_shadow_ramps.py` (shared base rows + per-character overrides). The ID maps come from `tools/generate_material_id.py`. Raiden uses reviewed UV regions with local colour tests on the 1024×1024 atlases. Body and Dress have identical diffuse textures but different UV islands, so their ID maps differ. Edit the generator when changing these regions. Ganyu and Ayaka still use colour heuristics. Debug views `8` (ramp U), `9` (ramp colour) and `10` (material-ID palette) show the inputs.
 
 ### Metal matcap (Genshin MetalMap)
 
@@ -290,6 +351,8 @@ timeout -s INT 60 "$GODOT" --path . --headless -s res://tools/godot/check_face_n
 "$GODOT" --path . -- --lookdev --lookdev-framings=raiden_full,ganyu_full,ayaka_full --lookdev-variants=ramp,noneckblend,neckblend,albedo,albedo_noneckblend
 python3 tools/check_face_neck_preservation.py
 ```
+
+The seam checker excludes samples beside unrelated geometry where the depth compositor draws ink in final colour. It still checks the entire skin mask for transition gaps. The preservation check compares four historical Ganyu/Ayaka captures pixel for pixel. When the GPU or driver differs, use `--baseline-dir /path/to/pre-change/screenshots/lookdev` with an independent pre-change sweep from the same machine.
 
 `width` and `tolerance` are in the imported model root's units. The three
 widths above correspond to about 6 cm after the scales in `main.tscn` (Raiden

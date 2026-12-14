@@ -57,6 +57,23 @@ public partial class ApplyCharacterLook : Node3D
 	[Export(PropertyHint.Layers3DRender)]
 	public uint CharacterMaskLayer { get; set; } = 2;
 
+	[ExportGroup("Scene Lighting")]
+	/// <summary>Optional sky above the character. Leave empty for a studio backdrop.</summary>
+	[Export]
+	public ProceduralSkyMaterial FillSky { get; set; }
+
+	/// <summary>Ground albedo, or the upper and lower colours of the studio paper.</summary>
+	[Export]
+	public ShaderMaterial FillSurface { get; set; }
+
+	[Export(PropertyHint.Range, "0,1,0.01")]
+	public float FillStrength { get; set; } = 1.0f;
+
+	[Export(PropertyHint.Range, "0,0.5,0.005")]
+	public float SunRimStrength { get; set; } = 0.14f;
+
+	private readonly List<ShaderMaterial> _litMaterials = new();
+	private (Color Sky, Color Ground) _lastFill;
 	private readonly List<ShaderMaterial> _headAxisMaterials = new();
 	private Node3D _headNode;
 	private Skeleton3D _headSkeleton;
@@ -71,11 +88,12 @@ public partial class ApplyCharacterLook : Node3D
 		}
 
 		ResolveHeadNode();
-		SetProcess(_headAxisMaterials.Count > 0);
+		SetProcess(_headAxisMaterials.Count > 0 || _litMaterials.Count > 0);
 	}
 
 	public override void _Process(double delta)
 	{
+		UpdateFill();
 		if (_headAxisMaterials.Count == 0)
 		{
 			return;
@@ -107,8 +125,28 @@ public partial class ApplyCharacterLook : Node3D
 		}
 	}
 
+	// Lookdev can swap the sky and ground while the model is on screen.
+	// Only upload colours when the scene palette actually changes.
+	private void UpdateFill()
+	{
+		if (_litMaterials.Count == 0) return;
+		Color sky = FillSky != null
+			? FillSky.SkyHorizonColor.Lerp(FillSky.SkyTopColor, 0.45f)
+			: FillSurface.GetShaderParameter("upper").AsColor();
+		Color ground = FillSurface.GetShaderParameter(FillSky != null ? ShaderParams.AlbedoColor : "lower").AsColor();
+		if (_lastFill == (sky, ground)) return;
+		_lastFill = (sky, ground);
+		foreach (ShaderMaterial material in _litMaterials)
+		{
+			material.SetShaderParameter(ShaderParams.SkyFill, sky);
+			material.SetShaderParameter(ShaderParams.GroundFill, ground);
+		}
+	}
+
 	public void ApplyToTree(Node root)
 	{
+		_litMaterials.Clear();
+		_lastFill = default;
 		_headAxisMaterials.Clear();
 
 		if (Look == null)
@@ -128,6 +166,7 @@ public partial class ApplyCharacterLook : Node3D
 		}
 
 		ApplyRecursive(root);
+		UpdateFill();
 		ResolveHeadNode();
 		// Measure the largest facial surface along head-right. A world-axis AABB
 		// of the face/eyes/teeth shifts the symmetry plane on a posed head.
@@ -405,7 +444,8 @@ public partial class ApplyCharacterLook : Node3D
 			texturePath = albedoTexture.ResourcePath;
 		}
 
-		ResolvedLookSlot resolved = Look.ResolveSlot(meshName, texturePath);
+		string materialName = sourceMaterial?.ResourceName ?? "";
+		ResolvedLookSlot resolved = Look.ResolveSlot(meshName, texturePath, materialName);
 		ToonPreset preset = resolved.Preset;
 		includeInMask = resolved.IncludeInOutlineMask;
 
@@ -442,11 +482,12 @@ public partial class ApplyCharacterLook : Node3D
 				$"apply_character_look: {meshName} -> slot[{resolved.SlotIndex}]={resolved.SlotName}"
 					+ $" preset={presetName} outline={resolved.EnableOutline}"
 					+ $" mask={resolved.IncludeInOutlineMask} extras={extras.Trim()}"
-					+ $" tex={texturePath}");
+					+ $" source={materialName} tex={texturePath}");
 		}
 
 		var material = new ShaderMaterial
 		{
+			ResourceName = materialName,
 			Shader = Look.ToonShader,
 		};
 
@@ -469,6 +510,13 @@ public partial class ApplyCharacterLook : Node3D
 		}
 		BindExtraMap(material, ShaderParams.HairHighlightTex, ShaderParams.UseHairHighlight, resolved.HairHighlightTex);
 
+		DetailMode detail = resolved.DetailTex == null ? DetailMode.Off : resolved.Detail;
+		material.SetShaderParameter(ShaderParams.DetailMode, (int)detail);
+		if (detail != DetailMode.Off)
+		{
+			material.SetShaderParameter(ShaderParams.DetailTex, resolved.DetailTex);
+		}
+
 		material.SetShaderParameter(ShaderParams.FaceMirrorAxis, resolved.FaceMirrorAxis);
 		material.SetShaderParameter(
 			ShaderParams.FaceYawOffset,
@@ -484,6 +532,13 @@ public partial class ApplyCharacterLook : Node3D
 
 
 		preset?.ApplyToMaterial(material);
+		if (FillSurface != null && detail != DetailMode.Iris)
+		{
+			material.SetShaderParameter(ShaderParams.UseSceneLighting, true);
+			material.SetShaderParameter(ShaderParams.FillStrength, FillStrength);
+			material.SetShaderParameter(ShaderParams.SunRimStrength, SunRimStrength);
+			_litMaterials.Add(material);
+		}
 
 		EmissionSourceKind emission = resolved.EmissionSource;
 		if (emission == EmissionSourceKind.MaskTexture && resolved.EmissionMaskTex == null)

@@ -12,7 +12,7 @@ public partial class SpinY : Node
 	[Export]
 	public float RadiansPerSecond { get; set; } = 0.2f;
 
-	private bool _isStopped = false;
+	public bool Paused { get; set; }
 
 	public override void _Process(double delta)
 	{
@@ -21,7 +21,7 @@ public partial class SpinY : Node
 			return;
 		}
 
-		if (_isStopped) return;
+		if (Paused) return;
 
 		parent3D.RotateY((float)delta * RadiansPerSecond);
 	}
@@ -31,7 +31,7 @@ public partial class SpinY : Node
 	{
 		if (@event.IsActionPressed("space"))
 		{
-			_isStopped = !_isStopped;
+			Paused = !Paused;
 		}
 	}
 }

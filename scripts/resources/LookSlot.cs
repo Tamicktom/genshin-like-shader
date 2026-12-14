@@ -4,6 +4,15 @@ using Godot;
 //* Local imports
 //* ...
 
+// Matches detail_mode in genshin_toon.gdshader.
+public enum DetailMode
+{
+	Off = 0,
+	Face = 1,
+	Iris = 2,
+	Surface = 3,
+}
+
 public enum EmissionSourceKind
 {
 	Off = 0,
@@ -31,6 +40,10 @@ public partial class LookSlot : Resource
 	/// </summary>
 	[Export]
 	public string[] TexturePatterns { get; set; } = System.Array.Empty<string>();
+
+	/// <summary>Optional additional constraint for surfaces sharing an albedo atlas.</summary>
+	[Export]
+	public string SourceMaterialName { get; set; } = "";
 
 	[Export]
 	public ToonPreset Preset { get; set; }
@@ -140,8 +153,20 @@ public partial class LookSlot : Resource
 	[Export]
 	public Texture2D HairHighlightTex { get; set; }
 
-	public bool Matches(string meshName, string texturePath)
+	/// <summary>Linear UV controls. Face uses mirrored UVs, other modes use mesh UVs.</summary>
+	[Export]
+	public DetailMode Detail { get; set; }
+
+	[Export]
+	public Texture2D DetailTex { get; set; }
+
+	public bool Matches(string meshName, string texturePath, string materialName)
 	{
+		if (!string.IsNullOrEmpty(SourceMaterialName) && SourceMaterialName != materialName)
+		{
+			return false;
+		}
+
 		if (AnyPatternMatches(NamePatterns, meshName))
 		{
 			return true;

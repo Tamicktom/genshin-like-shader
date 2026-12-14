@@ -5,6 +5,7 @@
 [ext_resource type="Shader" uid="uid://cpo7r0lrj0q6q" path="res://shaders/genshin_toon.gdshader" id="3_toon"]
 [ext_resource type="Shader" uid="uid://bwsx4e1glch3x" path="res://shaders/genshin_outline.gdshader" id="4_outline"]
 [ext_resource type="Resource" path="res://materials/presets/face.tres" id="5_face"]
+[ext_resource type="Resource" path="res://materials/presets/iris.tres" id="5_iris"]
 [ext_resource type="Resource" path="res://materials/presets/hair.tres" id="6_hair"]
 [ext_resource type="Resource" path="res://materials/presets/weapon.tres" id="7_weapon"]
 [ext_resource type="Resource" path="res://materials/presets/metal.tres" id="8_metal"]
@@ -20,10 +21,15 @@
 [ext_resource type="Texture2D" uid="uid://k63g8142id5l" path="res://materials/textures/metal_matcap.png" id="40_matcap"]
 [ext_resource type="Texture2D" uid="uid://daen7s77yw8pu" path="res://looks/face/raiden_neck_blend.png" id="41_neckblend"]
 [ext_resource type="Texture2D" uid="uid://cjocans2rctch" path="res://looks/face/raiden_neck_blend_legs.png" id="42_neckblendlegs"]
+[ext_resource type="Texture2D" path="res://looks/details/raiden_head.png" id="detail_head"]
+[ext_resource type="Texture2D" path="res://looks/details/raiden_face.png" id="detail_face"]
+[ext_resource type="Texture2D" path="res://looks/details/raiden_body.png" id="detail_body"]
 
 [sub_resource type="Resource" id="slot_face"]
 script = ExtResource("2_slot")
 SlotName = "Face"
+Detail = 1
+DetailTex = ExtResource("detail_face")
 NamePatterns = PackedStringArray("*face*", "*eye*", "*teeth*")
 TexturePatterns = PackedStringArray("*2_0.png", "*gltf_embedded_0*")
 Preset = ExtResource("5_face")
@@ -47,6 +53,8 @@ EnableOutline = false
 [sub_resource type="Resource" id="slot_hair_acc"]
 script = ExtResource("2_slot")
 SlotName = "HairAccessory"
+Detail = 3
+DetailTex = ExtResource("detail_head")
 NamePatterns = PackedStringArray("*hair_accs*")
 Preset = ExtResource("6_hair")
 DoubleSided = true
@@ -56,13 +64,29 @@ MaterialIdTex = ExtResource("21_id_hair")
 [sub_resource type="Resource" id="slot_metal"]
 script = ExtResource("2_slot")
 SlotName = "Metal"
+Detail = 3
+DetailTex = ExtResource("detail_head")
 NamePatterns = PackedStringArray("*accs*", "*acc*")
 Preset = ExtResource("8_metal")
 MaterialIdTex = ExtResource("21_id_hair")
 
+[sub_resource type="Resource" id="slot_iris"]
+script = ExtResource("2_slot")
+SlotName = "Iris"
+Detail = 2
+DetailTex = ExtResource("detail_head")
+SourceMaterialName = "material_4"
+TexturePatterns = PackedStringArray("*2_1.png", "*gltf_embedded_1*")
+Preset = ExtResource("5_iris")
+DoubleSided = true
+EnableOutline = false
+IncludeInOutlineMask = false
+
 [sub_resource type="Resource" id="slot_hair"]
 script = ExtResource("2_slot")
 SlotName = "Hair"
+Detail = 3
+DetailTex = ExtResource("detail_head")
 NamePatterns = PackedStringArray("*hair*")
 TexturePatterns = PackedStringArray("*2_1.png", "*gltf_embedded_1*")
 Preset = ExtResource("6_hair")
@@ -81,6 +105,8 @@ MaterialIdTex = ExtResource("23_id_dress")
 [sub_resource type="Resource" id="slot_body"]
 script = ExtResource("2_slot")
 SlotName = "Body"
+Detail = 3
+DetailTex = ExtResource("detail_body")
 NamePatterns = PackedStringArray("*body*")
 TexturePatterns = PackedStringArray("*2_2.png", "*gltf_embedded_2*")
 Preset = ExtResource("9_cloth")
@@ -108,7 +134,7 @@ script = ExtResource("1_look")
 DisplayName = "Raiden Shogun"
 ToonShader = ExtResource("3_toon")
 OutlineShader = ExtResource("4_outline")
-Slots = Array[ExtResource("2_slot")]([SubResource("slot_face"), SubResource("slot_weapon"), SubResource("slot_hair_acc"), SubResource("slot_metal"), SubResource("slot_hair"), SubResource("slot_dress"), SubResource("slot_body"), SubResource("slot_legs")])
+Slots = Array[ExtResource("2_slot")]([SubResource("slot_face"), SubResource("slot_weapon"), SubResource("slot_hair_acc"), SubResource("slot_metal"), SubResource("slot_iris"), SubResource("slot_hair"), SubResource("slot_dress"), SubResource("slot_body"), SubResource("slot_legs")])
 FallbackPreset = ExtResource("9_cloth")
 ShadowRampTex = ExtResource("20_ramp")
 RampRowCount = 8

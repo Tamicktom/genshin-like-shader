@@ -39,15 +39,27 @@ def check(image_path: Path, ids_path: Path, weights_path: Path, before_path: Pat
 	color, ids, weights, before = [list(image.get_flattened_data()) for image in images]
 	face = [near(pixel, (196, 196, 196)) for pixel in ids]
 	skin = [near(pixel, (255, 124, 124)) for pixel in ids]
+
+	def clear_of_silhouette(i: int) -> bool:
+		# The ID pass has the compositor off. Reject endpoints where other
+		# geometry or the background can ink the production colour. Allow
+		# one antialiased pixel between the two valid materials.
+		return all(
+			face[i + d] or skin[i + d] or face[i + 2*d] or skin[i + 2*d]
+			for d in (-1, 1, -width, width)
+		)
+
 	pairs = []
 	for i, is_face in enumerate(face):
 		if not is_face:
 			continue
 		x, y = i % width, i // width
+		if not (2 <= x < width - 2 and 2 <= y < height - 2):
+			continue
 		for dx, dy in OFFSETS:
-			if 0 <= x + dx < width and 0 <= y + dy < height:
+			if 2 <= x + dx < width - 2 and 2 <= y + dy < height - 2:
 				j = i + dy * width + dx
-				if skin[j]:
+				if skin[j] and clear_of_silhouette(i) and clear_of_silhouette(j):
 					pairs.append((i, j))
 	if len(pairs) < 20:
 		print(f"FAIL: {image_path.stem}: too few face/neck pairs ({len(pairs)})")
