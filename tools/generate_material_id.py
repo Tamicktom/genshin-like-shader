@@ -37,6 +37,7 @@ JOBS: list[tuple[str, str, str]] = [
 	("assets/raiden-shogun/source/raiden_shogun 2_2.png", "raiden_body", "body"),
 	("assets/raiden-shogun/source/raiden_shogun 2_3.png", "raiden_dress", "body"),
 	("assets/raiden-shogun/source/raiden_shogun 2_4.png", "raiden_legs", "body"),
+	("assets/raiden-shogun/source/raiden_shogun 2_5.png", "raiden_weapon", "weapon"),
 	("assets/ayaka/source/Ayaka_发.png", "ayaka_hair", "hair"),
 	("assets/ayaka/source/Ayaka_服.png", "ayaka_cloth", "body"),
 	("assets/ganyu/source/Avatar_Girl_Bow_Ganyu_Tex_Hair_Diffuse.png", "ganyu_hair", "hair"),
@@ -112,6 +113,14 @@ def raiden_ids(albedo: Image.Image, stem: str) -> Image.Image:
 	def red(r, g, b):
 		return r > g + 32 and g < 90 and b < r
 
+	if stem == "raiden_weapon":
+		# Only the warm fittings take the matcap. The dark grip and its
+		# painted red wrap share an island with the inlaid gold lines.
+		region((0, 0, 1024, 1024), NEUTRAL)
+		region((245, 0, 1024, 1024), METAL, gold)
+		region((245, 365, 438, 681), ACCENT, red)
+		return ids
+
 	if is_hair:
 		# Accs and Hair_Accs share this atlas with the braid. Keep the silk
 		# tassel, red cords and the iris island out of the reflection mask.
@@ -151,7 +160,12 @@ def raiden_ids(albedo: Image.Image, stem: str) -> Image.Image:
 
 	# Gold armour, clasps and Vision settings. The gold decorations on the
 	# bow and kimono remain cloth. Keep the gems themselves non-metallic.
-	for box in [(396, 178, 539, 457), (701, 277, 795, 394), (680, 586, 783, 709),
+	# The diagonal edge of the armour borders both hands. Pale skin also
+	# passes gold(), so clip the search to the armour side of that edge.
+	for y in range(178, 457):
+		right = min(539, 465 + max(0, y - 196) * 6 // 5)
+		region((396, y, right, y + 1), METAL, gold)
+	for box in [(701, 277, 795, 394), (680, 586, 783, 709),
 				(400, 607, 560, 700), (454, 699, 552, 796), (961, 0, 1024, 169),
 				(930, 816, 1024, 999), (846, 753, 940, 799)]:
 		region(box, METAL, gold)

@@ -13,6 +13,14 @@ public enum DetailMode
 	Surface = 3,
 }
 
+// Matches surface_finish in genshin_toon.gdshader. Only Fabric uses detail R/B.
+public enum SurfaceFinish
+{
+	Off = 0,
+	Fabric = 1,
+	Accessory = 2,
+}
+
 public enum EmissionSourceKind
 {
 	Off = 0,
@@ -65,6 +73,10 @@ public partial class LookSlot : Resource
 
 	[Export(PropertyHint.Range, "0.0,12.0")]
 	public float OutlineWidth { get; set; } = 1.25f;
+
+	/// <summary>Slot multiplier for the light-sensitive outline.</summary>
+	[Export(PropertyHint.Range, "0.0,2.0,0.05")]
+	public float LineWeight { get; set; } = 1.0f;
 
 	/// <summary>
 	/// View-space meters. Positive pulls the hull toward the camera (limbs over
@@ -153,12 +165,27 @@ public partial class LookSlot : Resource
 	[Export]
 	public Texture2D HairHighlightTex { get; set; }
 
+	/// <summary>Local occlusion, root-to-tip weight and crown sheen. Hair only.</summary>
+	[Export]
+	public Texture2D HairLightTex { get; set; }
+
+	/// <summary>Linear outfit contacts. R front, G back on two-sided cloth.</summary>
+	[Export]
+	public Texture2D OutfitAoTex { get; set; }
+
+	/// <summary>Signed cloth threshold control. R expands shadow, G expands light.</summary>
+	[Export]
+	public Texture2D ClothShadowTex { get; set; }
+
 	/// <summary>Linear UV controls. Face uses mirrored UVs, other modes use mesh UVs.</summary>
 	[Export]
 	public DetailMode Detail { get; set; }
 
 	[Export]
 	public Texture2D DetailTex { get; set; }
+
+	[Export]
+	public SurfaceFinish Finish { get; set; }
 
 	public bool Matches(string meshName, string texturePath, string materialName)
 	{

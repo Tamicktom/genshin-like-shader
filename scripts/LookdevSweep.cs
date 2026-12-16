@@ -42,7 +42,9 @@ public partial class LookdevSweep : Node
 		float YawDegrees,
 		float PitchDegrees,
 		float SunYawDegrees = float.NaN,
-		float SunPitchDegrees = -25.0f);
+		float SunPitchDegrees = -25.0f,
+		Vector3 FocusOffset = default,
+		int Cover = 0);
 
 	/// <summary>
 	/// Shader params go to every toon material (prefix "outline:" = its NextPass hull). Scene keys are "sun:prop",
@@ -88,8 +90,16 @@ public partial class LookdevSweep : Node
 			[ShaderParams.LightIntensity] = 0.0f,
 			[ShaderParams.AmbientStrength] = 1.0f,
 			[ShaderParams.AmbientColor] = Colors.White,
+			[ShaderParams.HeadShadowStrength] = 0f,
 			[ShaderParams.UseSceneLighting] = false,
+			[ShaderParams.UseFaceLight] = false,
 			[ShaderParams.DetailMode] = 0,
+			[ShaderParams.UseHairLight] = false,
+			[ShaderParams.UseOutfitAo] = false,
+			[ShaderParams.UseClothShadow] = false,
+			[ShaderParams.SurfaceFinish] = (int)SurfaceFinish.Off,
+			[ShaderParams.UseLineStyle] = false,
+			["outline:" + ShaderParams.UseLineStyle] = false,
 			[ShaderParams.SpecularStrength] = 0.0f,
 			[ShaderParams.RimStrength] = 0.0f,
 			[ShaderParams.UseMetalMatcap] = false,
@@ -189,15 +199,7 @@ public partial class LookdevSweep : Node
 		}
 	}
 
-	private static Dictionary<string, Godot.Variant> SunsetScene() => new()
-	{
-		["ground:shader_parameter/upper"] = RaidenStudio.Sunset.Upper,
-		["ground:shader_parameter/lower"] = RaidenStudio.Sunset.Lower,
-		["sun:light_color"] = RaidenStudio.Sunset.Sun,
-		["sun:light_energy"] = RaidenStudio.Sunset.Energy,
-	};
-
-	private static LookVariant[] BuildVariants()
+	private static LookVariant[] BuildVariants(bool outdoors)
 	{
 		return new[]
 		{
@@ -206,10 +208,46 @@ public partial class LookdevSweep : Node
 				[ShaderParams.UseShadowRamp] = false,
 			}),
 			new LookVariant("ramp", new Dictionary<string, Godot.Variant>()),
-			new LookVariant("p0", new() { [ShaderParams.DetailMode] = 0, [ShaderParams.UseSceneLighting] = false }),
-			new LookVariant("p1", new() { [ShaderParams.UseSceneLighting] = false }),
-			new LookVariant("sunset", new(), SunsetScene()),
-			new LookVariant("sunset_p1", new() { [ShaderParams.UseSceneLighting] = false }, SunsetScene()),
+			new LookVariant("p0", RaidenStudio.Baseline(0)),
+			new LookVariant("p1", RaidenStudio.Baseline(1)),
+			new LookVariant("p2", RaidenStudio.Baseline(2)),
+			new LookVariant("p31", RaidenStudio.Baseline(3)),
+			new LookVariant("p32", RaidenStudio.Baseline(4)),
+			new LookVariant("p33", RaidenStudio.Baseline(5)),
+			new LookVariant("p37", RaidenStudio.Baseline(9)),
+			new LookVariant("dbg_cloth_shadow", new() { [ShaderParams.DebugView] = 24 }, Neutral()),
+			new LookVariant("shade_p37", new() { [ShaderParams.DebugView] = 3, [ShaderParams.UseClothShadow] = false }, Neutral()),
+			new LookVariant("p36", RaidenStudio.Baseline(8)),
+			new LookVariant("dbg_face_relief", new() { [ShaderParams.DebugView] = 23 }, Neutral()),
+			new LookVariant("noheadshadow", new() { [ShaderParams.HeadShadowStrength] = 0f }),
+			new LookVariant("sunset_noheadshadow", new() { [ShaderParams.HeadShadowStrength] = 0f }),
+			new LookVariant("p35", RaidenStudio.Baseline(7)),
+			new LookVariant("dbg_head_shadow", new() { [ShaderParams.DebugView] = 22 }, Neutral()),
+			new LookVariant("p34", RaidenStudio.Baseline(6)),
+			new LookVariant("p34_nocomp", RaidenStudio.Baseline(6), new() { ["comp:enabled"] = false }),
+			new LookVariant("nosilk", new() { [ShaderParams.SilkStrength] = 0.0f }),
+			new LookVariant("nogoldfinish", new() { [ShaderParams.GoldFinishStrength] = 0.0f }),
+			new LookVariant("dbg_finish", new() { [ShaderParams.DebugView] = 20 }, Neutral()),
+			new LookVariant("dbg_specular", new() { [ShaderParams.DebugView] = 21 }, Neutral()),
+			new LookVariant("p33_nocomp", RaidenStudio.Baseline(5), new() { ["comp:enabled"] = false }),
+			new LookVariant("dbg_hull", new() { [ShaderParams.DebugView] = 19, ["outline:" + ShaderParams.DebugView] = 19 }, Neutral()),
+			new LookVariant("dbg_lines", new(), new() { ["comp:DebugMode"] = (int)ToonOutlineCompositorEffect.OutlineDebugMode.LineWeights }),
+			new LookVariant("dbg_outfit_ao", new() { [ShaderParams.DebugView] = 18 }, Neutral()),
+			new LookVariant("nohairao", new() { [ShaderParams.HairOcclusionStrength] = 0.0f }),
+			new LookVariant("nosheen", new() { [ShaderParams.HairSheenStrength] = 0.0f }),
+			new LookVariant("dbg_hair_light", new() { [ShaderParams.DebugView] = 17 }, Neutral()),
+			new LookVariant("nofringe", new() { [ShaderParams.FringeStrength] = 0.0f }),
+			new LookVariant("dbg_face_light", new() { [ShaderParams.DebugView] = 16 }, Neutral()),
+			new LookVariant("sunset", new()),
+			new LookVariant("sunset_p37", RaidenStudio.Baseline(9)),
+			new LookVariant("sunset_p36", RaidenStudio.Baseline(8)),
+			new LookVariant("sunset_p35", RaidenStudio.Baseline(7)),
+			new LookVariant("sunset_p34", RaidenStudio.Baseline(6)),
+			new LookVariant("sunset_p33", RaidenStudio.Baseline(5)),
+			new LookVariant("sunset_p32", RaidenStudio.Baseline(4)),
+			new LookVariant("sunset_p31", RaidenStudio.Baseline(3)),
+			new LookVariant("sunset_p2", RaidenStudio.Baseline(2)),
+			new LookVariant("sunset_p1", RaidenStudio.Baseline(1)),
 			new LookVariant("nofill", new() { [ShaderParams.FillStrength] = 0.0f }),
 			new LookVariant("nosunrim", new() { [ShaderParams.SunRimStrength] = 0.0f }),
 			new LookVariant("dbg_fill", new() { [ShaderParams.DebugView] = 14 }, Neutral()),
@@ -221,7 +259,15 @@ public partial class LookdevSweep : Node
 			// sun / Filmic grade and the old lavender sky + grey ground (face maps stay baked).
 			new LookVariant("legacy", new Dictionary<string, Godot.Variant>
 			{
+				[ShaderParams.HeadShadowStrength] = 0f,
 				[ShaderParams.UseSceneLighting] = false,
+				[ShaderParams.UseHairLight] = false,
+				[ShaderParams.UseOutfitAo] = false,
+				[ShaderParams.UseClothShadow] = false,
+				[ShaderParams.SurfaceFinish] = (int)SurfaceFinish.Off,
+				[ShaderParams.UseLineStyle] = false,
+				["outline:" + ShaderParams.UseLineStyle] = false,
+				[ShaderParams.UseFaceLight] = false,
 				[ShaderParams.UseShadowRamp] = false,
 				[ShaderParams.UseFaceNeckBlend] = false,
 				[ShaderParams.EmissionStrength] = 0.0f,
@@ -235,7 +281,7 @@ public partial class LookdevSweep : Node
 			new LookVariant("grade_agx", new(), new() { ["env:tonemap_mode"] = (int)Godot.Environment.ToneMapper.Agx }),
 			new LookVariant("grade_reinhard", new(), new() { ["env:tonemap_mode"] = (int)Godot.Environment.ToneMapper.Reinhardt }),
 			new LookVariant("fog_off", new(), new() { ["env:fog_enabled"] = false }),
-			new LookVariant("fog_dense", new(), new() { ["env:fog_density"] = 0.008f }),
+			new LookVariant("fog_dense", new(), new() { ["env:fog_density"] = outdoors ? 1f : 0.008f }),
 			// Hair / dither / ambient (formerly --hair-ab / --dither-ab / --ambient-ab).
 			new LookVariant("nohairmask", new() { [ShaderParams.UseHairHighlight] = false }),
 			new LookVariant("dither", new() { [ShaderParams.DitherStrength] = 0.04f }),
@@ -291,10 +337,18 @@ public partial class LookdevSweep : Node
 				[ShaderParams.FaceShadowTex] = GD.Load<Texture2D>("res://looks/raiden_face_shadow.png"),
 				[ShaderParams.FaceMirrorAxis] = 0.5f,
 				[ShaderParams.DetailMode] = 0,
+				[ShaderParams.UseHairLight] = false,
+				[ShaderParams.UseOutfitAo] = false,
+				[ShaderParams.UseClothShadow] = false,
+				[ShaderParams.SurfaceFinish] = (int)SurfaceFinish.Off,
+				[ShaderParams.UseLineStyle] = false,
+				["outline:" + ShaderParams.UseLineStyle] = false,
+				[ShaderParams.UseFaceLight] = false,
 			}),
 			new LookVariant("noface", new Dictionary<string, Godot.Variant>
 			{
 				[ShaderParams.UseFaceShadow] = false,
+				[ShaderParams.UseFaceLight] = false,
 				[ShaderParams.UseFaceNeckBlend] = false,
 			}),
 			new LookVariant("noneckblend", new() { [ShaderParams.UseFaceNeckBlend] = false }),
@@ -361,9 +415,9 @@ public partial class LookdevSweep : Node
 
 		HashSet<string> variantFilter = ArgList("--lookdev-variants=");
 		HashSet<string> framingFilter = ArgList("--lookdev-framings=");
-		bool studio = GetParent() is RaidenStudio;
-		var variants = BuildVariants();
-		foreach (Framing framing in studio ? RaidenStudio.Views : AllFramings())
+		var studio = GetParent() as RaidenStudio;
+		var variants = BuildVariants(studio is RaidenOutdoor);
+		foreach (Framing framing in studio?.SweepViews(framingFilter.Count > 0) ?? AllFramings())
 		{
 			// Face sweeps are opt-in (by name or prefix) so a plain --lookdev stays short.
 			bool isFace = framing.Name.Contains("_face_", StringComparison.Ordinal);
@@ -377,10 +431,13 @@ public partial class LookdevSweep : Node
 
 			foreach (LookVariant variant in variants)
 			{
-				// The studio has a seamless backdrop instead of the demo sky and ground.
-				if (studio && variant.Name is ("legacy" or "stone"))
+				// Only the lineup has the legacy toon ground. The outdoor lawn
+				// supports the albedo override used by the stone comparison.
+				if (studio != null && variant.Name == "legacy")
 					continue;
-				if (!studio && variant.Name is ("sunset" or "sunset_p1"))
+				if (studio != null && studio is not RaidenOutdoor && variant.Name == "stone")
+					continue;
+				if (studio == null && variant.Name.StartsWith("sunset", System.StringComparison.Ordinal))
 					continue;
 				if (variantFilter.Count > 0 && !variantFilter.Contains(variant.Name))
 				{
@@ -470,26 +527,37 @@ public partial class LookdevSweep : Node
 		return true;
 	}
 
+	// Version switching and automated comparisons must target the same passes.
+	internal static void ApplyParameters(List<ShaderMaterial> materials, Dictionary<string, Variant> parameters,
+		Dictionary<(ShaderMaterial, string), Variant> saved)
+	{
+		foreach (ShaderMaterial toon in materials)
+		{
+			foreach (var (key, value) in parameters)
+			{
+				bool hull = key.StartsWith("outline:", StringComparison.Ordinal);
+				ShaderMaterial target = hull ? toon.NextPass as ShaderMaterial : toon;
+				if (target == null) continue;
+				string name = hull ? key.Substring(8) : key;
+				saved.TryAdd((target, name), target.GetShaderParameter(name));
+				target.SetShaderParameter(name, value);
+			}
+		}
+	}
+
+	internal static void RestoreParameters(Dictionary<(ShaderMaterial, string), Variant> saved)
+	{
+		foreach (((ShaderMaterial material, string name), Variant value) in saved)
+			material.SetShaderParameter(name, value);
+		saved.Clear();
+	}
+
 	private void Apply((Framing Framing, LookVariant Variant) shot)
 	{
 		RestoreParams();
-		foreach (ShaderMaterial toon in _materials)
-		{
-			foreach ((string key, Godot.Variant value) in shot.Variant.Params)
-			{
-				// "outline:param" targets the hull material in NextPass.
-				bool isOutline = key.StartsWith("outline:", StringComparison.Ordinal);
-				ShaderMaterial material = isOutline ? toon.NextPass as ShaderMaterial : toon;
-				if (material == null)
-				{
-					continue;
-				}
-
-				string name = isOutline ? key.Substring(8) : key;
-				_saved.TryAdd((material, name), material.GetShaderParameter(name));
-				material.SetShaderParameter(name, value);
-			}
-		}
+		var studio = GetParent() as RaidenStudio;
+		studio?.SetSunset(shot.Variant.Name.StartsWith("sunset", StringComparison.Ordinal));
+		ApplyParameters(_materials, shot.Variant.Params, _saved);
 
 		if (shot.Variant.Scene != null)
 		{
@@ -537,6 +605,11 @@ public partial class LookdevSweep : Node
 					_sunDefault.Origin);
 		}
 
+		studio?.SetCover(f.Cover);
+		// Settle discontinuous camera/lighting cuts independently of GPU frame time.
+		foreach (Node child in _characters.GetChildren())
+			if (child is ApplyCharacterLook look) look.UpdateHeadShadow(0);
+
 		if (f.Target.StartsWith("face:", StringComparison.Ordinal))
 		{
 			FrameFace(GetNode<Node3D>($"{CharactersPath}/{f.Target.Substring(5)}"), f);
@@ -555,6 +628,7 @@ public partial class LookdevSweep : Node
 		camera.UseFocus = f.UseFocus;
 		camera.FocusHeightFraction = f.FocusHeightFraction;
 		camera.FocusRadius = f.FocusRadius;
+		camera.FocusOffset = f.FocusOffset;
 		camera.Padding = f.Padding;
 		camera.YawDegrees = f.YawDegrees;
 		camera.PitchDegrees = f.PitchDegrees;
@@ -652,12 +726,7 @@ public partial class LookdevSweep : Node
 
 	private void RestoreParams()
 	{
-		foreach (((ShaderMaterial material, string name), Godot.Variant value) in _saved)
-		{
-			material.SetShaderParameter(name, value);
-		}
-
-		_saved.Clear();
+		RestoreParameters(_saved);
 
 		foreach (((GodotObject target, string property), Godot.Variant value) in _savedScene)
 		{

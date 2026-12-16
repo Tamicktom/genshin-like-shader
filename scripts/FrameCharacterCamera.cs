@@ -45,6 +45,9 @@ public partial class FrameCharacterCamera : Camera3D
 	[Export(PropertyHint.Range, "0.01,5.0")]
 	public float FocusRadius { get; set; } = 0.18f;
 
+	// Offset from the AABB focus point, retained when orbiting or resizing.
+	public Vector3 FocusOffset { get; set; }
+
 	public override void _Ready()
 	{
 		GetViewport().SizeChanged += OnViewportSizeChanged;
@@ -84,7 +87,7 @@ public partial class FrameCharacterCamera : Camera3D
 		if (UseFocus)
 		{
 			float focusY = bounds.Position.Y + bounds.Size.Y * FocusHeightFraction;
-			center = new Vector3(bounds.GetCenter().X, focusY, bounds.GetCenter().Z);
+			center = new Vector3(bounds.GetCenter().X, focusY, bounds.GetCenter().Z) + FocusOffset;
 			radius = Mathf.Max(FocusRadius, 0.01f);
 		}
 		else

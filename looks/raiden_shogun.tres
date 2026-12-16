@@ -17,17 +17,29 @@
 [ext_resource type="Texture2D" uid="uid://ci7k853m87mir" path="res://looks/material_id/raiden_body.png" id="22_id_body"]
 [ext_resource type="Texture2D" uid="uid://dnkbg8mse8jdo" path="res://looks/material_id/raiden_dress.png" id="23_id_dress"]
 [ext_resource type="Texture2D" uid="uid://buebbtp5ikkay" path="res://looks/material_id/raiden_legs.png" id="24_id_legs"]
+[ext_resource type="Texture2D" path="res://looks/material_id/raiden_weapon.png" id="id_weapon"]
+[ext_resource type="Texture2D" path="res://looks/emission/raiden_weapon.png" id="emis_weapon"]
 [ext_resource type="Texture2D" uid="uid://dyc4jd1svxqbk" path="res://looks/emission/raiden_body.png" id="30_emis"]
 [ext_resource type="Texture2D" uid="uid://k63g8142id5l" path="res://materials/textures/metal_matcap.png" id="40_matcap"]
 [ext_resource type="Texture2D" uid="uid://daen7s77yw8pu" path="res://looks/face/raiden_neck_blend.png" id="41_neckblend"]
 [ext_resource type="Texture2D" uid="uid://cjocans2rctch" path="res://looks/face/raiden_neck_blend_legs.png" id="42_neckblendlegs"]
+[ext_resource type="Texture2D" path="res://looks/details/raiden_weapon.png" id="detail_weapon"]
 [ext_resource type="Texture2D" path="res://looks/details/raiden_head.png" id="detail_head"]
 [ext_resource type="Texture2D" path="res://looks/details/raiden_face.png" id="detail_face"]
 [ext_resource type="Texture2D" path="res://looks/details/raiden_body.png" id="detail_body"]
 
+[ext_resource type="Texture2D" path="res://looks/details/raiden_hair_light.png" id="hair_light"]
+[ext_resource type="Texture2D" path="res://looks/details/raiden_face_relief.png" id="face_relief"]
+[ext_resource type="Texture2D" path="res://looks/details/raiden_face_light.png" id="face_light"]
+[ext_resource type="Texture2D" path="res://looks/details/raiden_ao_body.png" id="ao_body"]
+[ext_resource type="Texture2D" path="res://looks/details/raiden_cloth_shadow.png" id="cloth_shadow"]
+[ext_resource type="Texture2D" path="res://looks/details/raiden_ao_dress.png" id="ao_dress"]
+[ext_resource type="Texture2D" path="res://looks/details/raiden_ao_metal.png" id="ao_metal"]
+
 [sub_resource type="Resource" id="slot_face"]
 script = ExtResource("2_slot")
 SlotName = "Face"
+LineWeight = 0.84
 Detail = 1
 DetailTex = ExtResource("detail_face")
 NamePatterns = PackedStringArray("*face*", "*eye*", "*teeth*")
@@ -44,15 +56,24 @@ FaceMirrorAxis = 0.5
 [sub_resource type="Resource" id="slot_weapon"]
 script = ExtResource("2_slot")
 SlotName = "Weapon"
+Detail = 3
+DetailTex = ExtResource("detail_weapon")
 NamePatterns = PackedStringArray("*katana*")
 TexturePatterns = PackedStringArray("*2_5.png", "*gltf_embedded_5*")
 Preset = ExtResource("7_weapon")
+MaterialIdTex = ExtResource("id_weapon")
+EmissionSource = 2
+EmissionMaskTex = ExtResource("emis_weapon")
+EmissionColor = Color(0.73, 0.51, 1, 1)
+EmissionStrength = 1.15
 DoubleSided = true
 EnableOutline = false
 
 [sub_resource type="Resource" id="slot_hair_acc"]
 script = ExtResource("2_slot")
 SlotName = "HairAccessory"
+Finish = 2
+LineWeight = 0.65
 Detail = 3
 DetailTex = ExtResource("detail_head")
 NamePatterns = PackedStringArray("*hair_accs*")
@@ -64,6 +85,9 @@ MaterialIdTex = ExtResource("21_id_hair")
 [sub_resource type="Resource" id="slot_metal"]
 script = ExtResource("2_slot")
 SlotName = "Metal"
+Finish = 2
+LineWeight = 0.7
+OutfitAoTex = ExtResource("ao_metal")
 Detail = 3
 DetailTex = ExtResource("detail_head")
 NamePatterns = PackedStringArray("*accs*", "*acc*")
@@ -85,6 +109,8 @@ IncludeInOutlineMask = false
 [sub_resource type="Resource" id="slot_hair"]
 script = ExtResource("2_slot")
 SlotName = "Hair"
+LineWeight = 1.08
+HairLightTex = ExtResource("hair_light")
 Detail = 3
 DetailTex = ExtResource("detail_head")
 NamePatterns = PackedStringArray("*hair*")
@@ -97,6 +123,11 @@ MaterialIdTex = ExtResource("21_id_hair")
 [sub_resource type="Resource" id="slot_dress"]
 script = ExtResource("2_slot")
 SlotName = "Dress"
+Detail = 3
+DetailTex = ExtResource("detail_body")
+Finish = 1
+LineWeight = 0.92
+OutfitAoTex = ExtResource("ao_dress")
 NamePatterns = PackedStringArray("*dress*")
 Preset = ExtResource("9_cloth")
 DoubleSided = true
@@ -105,6 +136,9 @@ MaterialIdTex = ExtResource("23_id_dress")
 [sub_resource type="Resource" id="slot_body"]
 script = ExtResource("2_slot")
 SlotName = "Body"
+Finish = 1
+OutfitAoTex = ExtResource("ao_body")
+ClothShadowTex = ExtResource("cloth_shadow")
 Detail = 3
 DetailTex = ExtResource("detail_body")
 NamePatterns = PackedStringArray("*body*")
@@ -122,6 +156,7 @@ EmissionStrength = 3.0
 [sub_resource type="Resource" id="slot_legs"]
 script = ExtResource("2_slot")
 SlotName = "Legs"
+LineWeight = 0.82
 TexturePatterns = PackedStringArray("*2_4.png", "*gltf_embedded_4*")
 Preset = ExtResource("9_cloth")
 OutlineDepthBias = 0.003
@@ -134,8 +169,12 @@ script = ExtResource("1_look")
 DisplayName = "Raiden Shogun"
 ToonShader = ExtResource("3_toon")
 OutlineShader = ExtResource("4_outline")
+UseLineStyle = true
 Slots = Array[ExtResource("2_slot")]([SubResource("slot_face"), SubResource("slot_weapon"), SubResource("slot_hair_acc"), SubResource("slot_metal"), SubResource("slot_iris"), SubResource("slot_hair"), SubResource("slot_dress"), SubResource("slot_body"), SubResource("slot_legs")])
 FallbackPreset = ExtResource("9_cloth")
+HeadShadowStrength = 1.0
+FaceLightTex = ExtResource("face_light")
+FaceReliefTex = ExtResource("face_relief")
 ShadowRampTex = ExtResource("20_ramp")
 RampRowCount = 8
 MetalMatcapTex = ExtResource("40_matcap")

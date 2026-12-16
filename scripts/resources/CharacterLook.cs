@@ -16,6 +16,7 @@ public readonly struct ResolvedLookSlot
 	public bool EnableOutline { get; init; }
 	public bool IncludeInOutlineMask { get; init; }
 	public float OutlineWidth { get; init; }
+	public float LineWeight { get; init; }
 	public float OutlineDepthBias { get; init; }
 	public string SlotName { get; init; }
 	public int SlotIndex { get; init; }
@@ -27,7 +28,11 @@ public readonly struct ResolvedLookSlot
 	public bool FaceSwapSides { get; init; }
 	public DetailMode Detail { get; init; }
 	public Texture2D DetailTex { get; init; }
+	public SurfaceFinish Finish { get; init; }
 	public Texture2D HairHighlightTex { get; init; }
+	public Texture2D HairLightTex { get; init; }
+	public Texture2D OutfitAoTex { get; init; }
+	public Texture2D ClothShadowTex { get; init; }
 	public int RampRow { get; init; }
 	public Texture2D MaterialIdTex { get; init; }
 	public EmissionSourceKind EmissionSource { get; init; }
@@ -72,6 +77,18 @@ public partial class CharacterLook : Resource
 
 	[Export(PropertyHint.Range, "-0.4,0.4")]
 	public float FallbackOutlineDepthBias { get; set; }
+
+	[ExportGroup("Face Lighting")]
+	[Export(PropertyHint.Range, "0,1,0.01")]
+	public float HeadShadowStrength { get; set; }
+
+	/// <summary>Linear fringe, contact and shadow threshold controls in face UV space.</summary>
+	[Export]
+	public Texture2D FaceLightTex { get; set; }
+
+	/// <summary>Optional cheek threshold, nose glint and underside in face UVs.</summary>
+	[Export]
+	public Texture2D FaceReliefTex { get; set; }
 
 	[ExportGroup("Shadow Ramp")]
 	/// <summary>
@@ -151,6 +168,10 @@ public partial class CharacterLook : Resource
 	public float TextureLodBias { get; set; } = -0.75f;
 
 	[ExportGroup("Outline Defaults")]
+	/// <summary>Light-sensitive hull and fine front-side depth lines for this character.</summary>
+	[Export]
+	public bool UseLineStyle { get; set; }
+
 	[Export]
 	public Color OutlineTint { get; set; } = new Color(1.0f, 1.0f, 1.0f, 1.0f);
 
@@ -198,6 +219,7 @@ public partial class CharacterLook : Resource
 					EnableOutline = slot.EnableOutline,
 					IncludeInOutlineMask = slot.IncludeInOutlineMask,
 					OutlineWidth = slot.OutlineWidth,
+					LineWeight = slot.LineWeight,
 					OutlineDepthBias = slot.OutlineDepthBias,
 					SlotName = slot.SlotName,
 					SlotIndex = slotIndex,
@@ -209,7 +231,11 @@ public partial class CharacterLook : Resource
 					FaceSwapSides = slot.FaceSwapSides,
 					Detail = slot.Detail,
 					DetailTex = slot.DetailTex,
+					Finish = slot.Finish,
 					HairHighlightTex = slot.HairHighlightTex,
+					HairLightTex = slot.HairLightTex,
+					OutfitAoTex = slot.OutfitAoTex,
+					ClothShadowTex = slot.ClothShadowTex,
 					RampRow = slot.RampRow,
 					MaterialIdTex = slot.MaterialIdTex,
 					EmissionSource = slot.EmissionSource,
@@ -227,6 +253,7 @@ public partial class CharacterLook : Resource
 			EnableOutline = FallbackEnableOutline,
 			IncludeInOutlineMask = true,
 			OutlineWidth = FallbackOutlineWidth,
+			LineWeight = 1.0f,
 			OutlineDepthBias = FallbackOutlineDepthBias,
 			SlotName = "fallback",
 			SlotIndex = Math.Max(Slots.Count, 0),

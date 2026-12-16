@@ -5,6 +5,7 @@ Ganyu's body diffuse already carries the Genshin glow mask in alpha (only the
 Vision gem is 255), so her slot uses EmissionSource = AlbedoAlpha. Raiden and
 Ayaka have no such data: this script marks their Vision gems by colour, gated to
 UV circles so painted highlights of the same hue (hair streaks) stay dark.
+Raiden's weapon uses a separate continuous mask for the blade and violet inlays.
 
 Output: greyscale PNG (R = mask) in the albedo's UV layout, slightly blurred so
 the bloom edge is soft. Bind it as LookSlot.EmissionMaskTex (EmissionSource =
@@ -68,9 +69,33 @@ def build(src: Path, hue: tuple[float, float], smin: float, vmin: float, circles
 	return mask.filter(ImageFilter.GaussianBlur(1.5))
 
 
+def raiden_weapon(albedo: Image.Image) -> Image.Image:
+	"""Keep the blade pattern legible in shadow and isolate the violet inlays."""
+	if albedo.size != (1024, 1024):
+		raise ValueError("Review Raiden weapon UV layout")
+	mask = Image.new("L", albedo.size)
+	out = mask.load()
+	for i, (r, g, b) in enumerate(albedo.get_flattened_data()):
+		y, x = divmod(i, albedo.width)
+		if x < 255 and b > 150 and b >= r:
+			# The blade has a lavender field and near-white painted strokes.
+			out[x, y] = 128 + max(0, g - 135) // 2
+		elif b > 175 and b > g + 15 and r > g + 10:
+			# Violet motifs at the guard and pink gems embedded in the hilt.
+			out[x, y] = 190 if g < 185 else 155
+	return mask.filter(ImageFilter.GaussianBlur(0.8))
+
+
 def main() -> None:
 	preview = "--preview" in sys.argv
 	OUT_DIR.mkdir(parents=True, exist_ok=True)
+	weapon = Image.open(ROOT / "assets/raiden-shogun/source/raiden_shogun 2_5.png").convert("RGB")
+	mask = raiden_weapon(weapon)
+	mask.save(OUT_DIR / "raiden_weapon.png")
+	print("wrote looks/emission/raiden_weapon.png")
+	if preview:
+		Image.composite(Image.new("RGB", weapon.size, (255, 0, 255)), weapon, mask).save(
+			Path("/tmp/raiden_weapon_emission_preview.png"))
 	for rel, stem, hue, smin, vmin, circles in JOBS:
 		mask = build(ROOT / rel, hue, smin, vmin, circles)
 		out = OUT_DIR / f"{stem}.png"

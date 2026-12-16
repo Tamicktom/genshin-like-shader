@@ -72,6 +72,12 @@ public partial class ApplyCharacterLook : Node3D
 	[Export(PropertyHint.Range, "0,0.5,0.005")]
 	public float SunRimStrength { get; set; } = 0.14f;
 
+	[Export]
+	public NodePath OutlineLightPath { get; set; } = new("../../Sun");
+
+	private readonly List<ShaderMaterial> _styledHulls = new();
+	private DirectionalLight3D _outlineLight;
+	private Vector3 _lastLightDirection;
 	private readonly List<ShaderMaterial> _litMaterials = new();
 	private (Color Sky, Color Ground) _lastFill;
 	private readonly List<ShaderMaterial> _headAxisMaterials = new();
@@ -79,6 +85,24 @@ public partial class ApplyCharacterLook : Node3D
 	private Skeleton3D _headSkeleton;
 	private int _headBoneIndex = -1;
 	private Vector3 _faceCenterLocal;
+	private HeadSunProbe _headSun;
+	private Vector3 _probeCenterLocal;
+	internal Vector3 ProbeCenter => ToGlobal(_probeCenterLocal);
+	private float _probeRadiusLocal;
+	private float _lastCoverage = -1f;
+
+	public override void _ExitTree() => _headSun?.Detach();
+
+	internal void UpdateHeadShadow(double delta)
+	{
+		if (_headSun == null) return;
+		float coverage = _headSun.Update(_outlineLight, ProbeCenter,
+			_probeRadiusLocal * GlobalBasis.X.Length(), delta);
+		if (_lastCoverage == coverage) return;
+		_lastCoverage = coverage;
+		foreach (ShaderMaterial material in _headAxisMaterials)
+			material.SetShaderParameter(ShaderParams.HeadShadowCoverage, coverage);
+	}
 
 	public override void _Ready()
 	{
@@ -86,14 +110,17 @@ public partial class ApplyCharacterLook : Node3D
 		{
 			ApplyToTree(this);
 		}
-
-		ResolveHeadNode();
-		SetProcess(_headAxisMaterials.Count > 0 || _litMaterials.Count > 0);
+		else
+		{
+			SetProcess(false);
+		}
 	}
 
 	public override void _Process(double delta)
 	{
 		UpdateFill();
+		UpdateOutlineLight();
+		UpdateHeadShadow(delta);
 		if (_headAxisMaterials.Count == 0)
 		{
 			return;
@@ -143,11 +170,27 @@ public partial class ApplyCharacterLook : Node3D
 		}
 	}
 
+	private void UpdateOutlineLight()
+	{
+		if (_styledHulls.Count == 0 || !IsInstanceValid(_outlineLight)) return;
+		Vector3 direction = _outlineLight.GlobalBasis.Z.Normalized();
+		if (direction.IsEqualApprox(_lastLightDirection)) return;
+		_lastLightDirection = direction;
+		foreach (ShaderMaterial hull in _styledHulls)
+			hull.SetShaderParameter(ShaderParams.LineLightDirection, direction);
+	}
+
 	public void ApplyToTree(Node root)
 	{
+		_styledHulls.Clear();
+		_outlineLight = GetNodeOrNull<DirectionalLight3D>(OutlineLightPath);
+		_lastLightDirection = default;
 		_litMaterials.Clear();
 		_lastFill = default;
 		_headAxisMaterials.Clear();
+		_headSun?.Detach();
+		_headSun = null;
+		_lastCoverage = -1f;
 
 		if (Look == null)
 		{
@@ -191,12 +234,15 @@ public partial class ApplyCharacterLook : Node3D
 						continue;
 					}
 					largestFace = vertices.Length;
+					Transform3D toLocal = GlobalTransform.AffineInverse();
+					Aabb bounds = new(toLocal * vertices[0], Vector3.Zero);
 					float minimum = float.PositiveInfinity;
 					float maximum = float.NegativeInfinity;
 					Vector3 left = Vector3.Zero;
 					Vector3 rightmost = Vector3.Zero;
 					foreach (Vector3 vertex in vertices)
 					{
+						bounds = bounds.Expand(toLocal * vertex);
 						Vector3 world = vertex;
 						float side = world.Dot(right);
 						if (side < minimum)
@@ -211,10 +257,19 @@ public partial class ApplyCharacterLook : Node3D
 						}
 					}
 					_faceCenterLocal = ToLocal((left + rightmost) * 0.5f);
+					_probeCenterLocal = bounds.GetCenter();
+					_probeRadiusLocal = 0.5f * (maximum - minimum) / GlobalBasis.X.Length();
 				}
 			}
 		}
-		SetProcess(_headAxisMaterials.Count > 0);
+		if (largestFace > 0 && Look.HeadShadowStrength > 0f && _outlineLight != null)
+		{
+			_headSun = new HeadSunProbe(GetTree());
+			foreach (ShaderMaterial material in _headAxisMaterials)
+				material.SetShaderParameter(ShaderParams.HeadShadowStrength, Look.HeadShadowStrength);
+		}
+		UpdateOutlineLight();
+		SetProcess(_headAxisMaterials.Count > 0 || _litMaterials.Count > 0 || _styledHulls.Count > 0);
 	}
 
 	/// <summary>Current skeletal pose in world space; raw surface arrays are bind-space.
@@ -508,10 +563,22 @@ public partial class ApplyCharacterLook : Node3D
 			material.SetShaderParameter(ShaderParams.FaceNeckBlendTex, resolved.FaceNeckBlendTex);
 			material.SetShaderParameter(ShaderParams.UseFaceShadow, false);
 		}
+		BindExtraMap(material, ShaderParams.HairLightTex, ShaderParams.UseHairLight, resolved.HairLightTex);
+		BindExtraMap(material, ShaderParams.OutfitAoTex, ShaderParams.UseOutfitAo, resolved.OutfitAoTex);
+		BindExtraMap(material, ShaderParams.ClothShadowTex, ShaderParams.UseClothShadow, resolved.ClothShadowTex);
 		BindExtraMap(material, ShaderParams.HairHighlightTex, ShaderParams.UseHairHighlight, resolved.HairHighlightTex);
 
 		DetailMode detail = resolved.DetailTex == null ? DetailMode.Off : resolved.Detail;
+		bool faceLight = Look.FaceLightTex != null && (detail is DetailMode.Face or DetailMode.Iris || neckBlend);
+		material.SetShaderParameter(ShaderParams.UseFaceLight, faceLight);
+		if (faceLight && detail != DetailMode.Iris)
+		{
+			material.SetShaderParameter(ShaderParams.FaceLightTex, Look.FaceLightTex);
+			BindExtraMap(material, ShaderParams.FaceReliefTex, ShaderParams.UseFaceRelief, Look.FaceReliefTex);
+		}
 		material.SetShaderParameter(ShaderParams.DetailMode, (int)detail);
+		material.SetShaderParameter(ShaderParams.SurfaceFinish,
+			detail == DetailMode.Surface ? (int)resolved.Finish : (int)SurfaceFinish.Off);
 		if (detail != DetailMode.Off)
 		{
 			material.SetShaderParameter(ShaderParams.DetailTex, resolved.DetailTex);
@@ -580,6 +647,9 @@ public partial class ApplyCharacterLook : Node3D
 			_headAxisMaterials.Add(material);
 		}
 
+		// The mask pass uses red to identify surfaces with a styled hull.
+		material.SetShaderParameter(ShaderParams.OutlineMaskLayer, CharacterMaskLayer);
+		material.SetShaderParameter(ShaderParams.UseLineStyle, Look.UseLineStyle && resolved.EnableOutline);
 		if (!resolved.EnableOutline)
 		{
 			return material;
@@ -603,6 +673,16 @@ public partial class ApplyCharacterLook : Node3D
 		outlineMaterial.SetShaderParameter(ShaderParams.OutlineDepthBias, resolved.OutlineDepthBias);
 		outlineMaterial.SetShaderParameter(ShaderParams.OutlineReferenceDistance, Look.OutlineReferenceDistance);
 		outlineMaterial.SetShaderParameter(ShaderParams.OutlineMinScale, Look.OutlineMinScale);
+		outlineMaterial.SetShaderParameter(ShaderParams.OutlineMaskLayer, CharacterMaskLayer);
+		outlineMaterial.SetShaderParameter(ShaderParams.UseLineStyle, Look.UseLineStyle);
+		if (Look.UseLineStyle)
+		{
+			outlineMaterial.SetShaderParameter(ShaderParams.LineWeight, resolved.LineWeight);
+			outlineMaterial.SetShaderParameter(ShaderParams.DoubleSided, resolved.DoubleSided);
+			outlineMaterial.SetShaderParameter(ShaderParams.RampRow, material.GetShaderParameter(ShaderParams.RampRow));
+			BindExtraMap(outlineMaterial, ShaderParams.MaterialIdTex, ShaderParams.UseMaterialIdTex, resolved.MaterialIdTex);
+			_styledHulls.Add(outlineMaterial);
+		}
 		material.NextPass = outlineMaterial;
 
 		return material;

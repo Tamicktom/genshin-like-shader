@@ -4,4 +4,7 @@
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <RootNamespace>GenshinLikeShader</RootNamespace>
   </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="shaders/toon_outline.glsl" LogicalName="toon_outline.glsl" />
+  </ItemGroup>
 </Project>

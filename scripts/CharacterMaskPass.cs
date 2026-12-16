@@ -30,13 +30,13 @@ public partial class CharacterMaskPass : Node
 
 	private SubViewport _viewport;
 	private Camera3D _maskCamera;
-	private Camera3D _sourceCamera;
 	private ViewportTexture _maskTexture;
 	private Rid _maskRdTexture;
 	private ToonOutlineCompositorEffect _outline;
 
 	public override void _ExitTree()
 	{
+		RenderingServer.FramePreDraw -= UpdateMask;
 		_outline?.ReleaseMask(_maskTexture);
 		_outline = null;
 	}
@@ -66,34 +66,22 @@ public partial class CharacterMaskPass : Node
 	public override void _Ready()
 	{
 		if (!Enabled)
-		{
-			SetProcess(false);
 			return;
-		}
 
 		EnsureViewport();
-		SetProcess(true);
+		// Sample after input, animation and camera controllers have finished.
+		RenderingServer.FramePreDraw += UpdateMask;
 	}
 
-	public override void _Process(double delta)
+	private void UpdateMask()
 	{
-		if (!Enabled || _maskCamera == null)
-		{
+		Camera3D source = GetViewport().GetCamera3D() ?? GetNodeOrNull<Camera3D>(SourceCameraPath);
+		if (!Enabled || source == null)
 			return;
-		}
 
-		if (_sourceCamera == null || !GodotObject.IsInstanceValid(_sourceCamera))
-		{
-			_sourceCamera = GetNodeOrNull<Camera3D>(SourceCameraPath);
-			if (_sourceCamera == null)
-			{
-				return;
-			}
-		}
-
-		SyncCamera();
 		SyncViewportSize();
-		PushMaskToOutlineEffect();
+		SyncCamera(source);
+		PushMaskToOutlineEffect(source);
 	}
 
 	private void EnsureViewport()
@@ -148,14 +136,16 @@ public partial class CharacterMaskPass : Node
 		};
 	}
 
-	private void SyncCamera()
+	private void SyncCamera(Camera3D source)
 	{
-		_maskCamera.GlobalTransform = _sourceCamera.GlobalTransform;
-		_maskCamera.Fov = _sourceCamera.Fov;
-		_maskCamera.Near = _sourceCamera.Near;
-		_maskCamera.Far = _sourceCamera.Far;
-		_maskCamera.Projection = _sourceCamera.Projection;
-		_maskCamera.KeepAspect = _sourceCamera.KeepAspect;
+		_maskCamera.GlobalTransform = source.GetCameraTransform(); // includes HOffset and VOffset
+		_maskCamera.Size = source.Size;
+		_maskCamera.FrustumOffset = source.FrustumOffset;
+		_maskCamera.Fov = source.Fov;
+		_maskCamera.Near = source.Near;
+		_maskCamera.Far = source.Far;
+		_maskCamera.Projection = source.Projection;
+		_maskCamera.KeepAspect = source.KeepAspect;
 		_maskCamera.CullMask = MaskCullLayer;
 	}
 
@@ -181,7 +171,7 @@ public partial class CharacterMaskPass : Node
 		}
 	}
 
-	private void PushMaskToOutlineEffect()
+	private void PushMaskToOutlineEffect(Camera3D source)
 	{
 		WorldEnvironment world = GetNodeOrNull<WorldEnvironment>("../WorldEnvironment");
 		if (world == null)
@@ -190,7 +180,7 @@ public partial class CharacterMaskPass : Node
 			world = root?.GetNodeOrNull<WorldEnvironment>("WorldEnvironment");
 		}
 
-		Compositor compositor = world?.Compositor;
+		Compositor compositor = source.Compositor ?? world?.Compositor;
 		if (compositor?.CompositorEffects == null)
 		{
 			return;
@@ -202,7 +192,7 @@ public partial class CharacterMaskPass : Node
 			if (effect is ToonOutlineCompositorEffect outline)
 			{
 				_outline = outline;
-				outline.SetCharacterMaskTexture(maskRid, _maskTexture);
+				outline.SetCharacterMaskTexture(maskRid, _maskTexture, source.GetCameraTransform(), source.GetCameraProjection());
 			}
 		}
 	}

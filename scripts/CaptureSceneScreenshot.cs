@@ -40,7 +40,8 @@ public partial class CaptureSceneScreenshot : Node
 	public override void _Ready()
 	{
 		bool sweeping = Array.IndexOf(OS.GetCmdlineUserArgs(), "--lookdev") >= 0;
-		SetProcess(Enabled && !sweeping);
+		bool exported = OS.HasFeature("template");
+		SetProcess(Enabled && !sweeping && !exported);
 	}
 
 	public override void _Process(double delta)

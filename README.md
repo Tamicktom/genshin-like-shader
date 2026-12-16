@@ -9,11 +9,12 @@ The shader stack is **opt-in** and **data-driven**. Character shading lives in `
 | Piece | Status |
 | --- | --- |
 | Main scene | `scenes/main.tscn` — day sky, grass ground, glow, camera, character lineup |
+| Outdoor reference | [Coastal garden](scenes/raiden_outdoor.tscn) — Raiden in daylight and at sunset |
 | Demo characters | Raiden, Ayaka, Ganyu under `assets/` (lineup in `Characters`) |
 | Look data | `looks/{raiden_shogun,ayaka,ganyu}.tres` + shared presets under `materials/presets/` |
 | Toon shading | Applied via look tables on each character scene |
 | Shadow ramp | Per-character ramp (`looks/ramps/`) + per-pixel material IDs (`looks/material_id/`) |
-| Outline | Inverted hull (albedo-tinted, smoothed normals in CUSTOM0, distance thinning; face via negative Z offset) + character-masked compositor depth Sobel |
+| Outline | Smoothed inverted hull with distance falloff and masked depth edges. Raiden also uses light-sensitive widths and one-sided contact lines. |
 | Shadows | Orthogonal directional map, 8192 atlas, Ultra PCF |
 | Anti-aliasing | MSAA 4x + FXAA |
 | Window | 1280×720, stretch `expand`, camera reframes on resize |
@@ -21,6 +22,30 @@ The shader stack is **opt-in** and **data-driven**. Character shading lives in `
 Engine: **Godot 4.7 .NET** (Forward Plus). Main scene is set in `project.godot`.
 
 The demo characters slow-spin via `SpinY.cs` so lighting and outlines can be judged from every angle.
+
+## Raiden outdoors
+
+Build the .NET project, open [raiden_outdoor.tscn](scenes/raiden_outdoor.tscn) and press **F6**. The path, gate, lanterns, trees, flowers and distant islands are generated from a fixed seed in [scripts/outdoor](scripts/outdoor). The editor preview uses the same generator. The character shader, masking pass and outline compositor are shared with the studio. F5 still opens the lineup.
+
+| Key | View | Daylight | Sunset |
+| --- | --- | --- | --- |
+| 1 | Full body and contact shadow | [Day](screenshots/lookdev/raiden_outdoor_ramp.png) | [Sunset](screenshots/lookdev/raiden_outdoor_sunset.png) |
+| 2 | Face, hair and gold fittings | [Day](screenshots/lookdev/raiden_outdoor_bust_ramp.png) | [Sunset](screenshots/lookdev/raiden_outdoor_bust_sunset.png) |
+| 3 | Wide view across the garden | [Day](screenshots/lookdev/raiden_outdoor_wide_ramp.png) | [Sunset](screenshots/lookdev/raiden_outdoor_wide_sunset.png) |
+| 4 | Backlight from the right | [Day](screenshots/lookdev/raiden_outdoor_back_ramp.png) | [Sunset](screenshots/lookdev/raiden_outdoor_back_sunset.png) |
+
+In both the garden and studio, **5** frames the [palm and grip](screenshots/lookdev/raiden_outdoor_palm_ramp.png), **6** the [whole sword](screenshots/lookdev/raiden_outdoor_sword_ramp.png) and **7** the [guard](screenshots/lookdev/raiden_outdoor_guard_ramp.png). Each pauses rotation and restores the starting pose while retaining the light. These views are opt-in for captures. Use the same suffixes with `raiden_studio` for the studio.
+
+Press **E** to switch the sky, sea, fog and key light together. Press **T** to cycle through partial cover, full cover and open sky. Compare P3.8 with P3.7 using **M**, P3.6 using **N**, P3.5 using **V**, P3.4 using **B**, P3.3 using **C**, P3.2 using **O**, P3.1 using **H**, P2 using **F**, P1 using **L** or P0 using **D**. Press the same key again to return to P3.8. Drag with the left mouse button to orbit, use the arrows to move the sun and press **Space** to rotate Raiden. Keys 1–3 keep the current light direction. **R** restores the starting pose, camera and daylight.
+
+The P2 fill samples the procedural sky and grass colour. The water, blossoms and grass stay still so each comparison has the same background. The garden is a visual reference with no gameplay collision.
+
+```bash
+"$GODOT" --path . res://scenes/raiden_outdoor.tscn -- --lookdev --lookdev-variants=ramp,sunset
+"$GODOT" --path . res://scenes/raiden_outdoor.tscn -- --lookdev --lookdev-framings=raiden_outdoor_bust,raiden_outdoor_back --lookdev-variants=ramp,p1,sunset,sunset_p1,dbg_fill,dbg_sunrim
+"$GODOT" --path . res://scenes/raiden_outdoor.tscn -- --lookdev --lookdev-framings=raiden_outdoor_palm,raiden_outdoor_sword,raiden_outdoor_guard --lookdev-variants=ramp,sunset,rampid,metalmask,comp_mask
+timeout -s INT 30 "$GODOT" --path . -s res://tools/godot/check_character_mask.gd
+```
 
 ## Raiden reference studio
 
@@ -30,18 +55,33 @@ Open [raiden_studio.tscn](scenes/raiden_studio.tscn) and press **F6**. F5 keeps 
 | --- | --- |
 | 1 / 2 / 3 | [Portrait](screenshots/lookdev/raiden_studio_ramp.png) / [face](screenshots/lookdev/raiden_studio_face_ramp.png) / [full body](screenshots/lookdev/raiden_studio_full_ramp.png) |
 | 4 | [Backlit face](screenshots/lookdev/raiden_studio_back_ramp.png) with the sun at 126° yaw and 18° elevation |
+| 8 / 9 | [Braid](screenshots/lookdev/raiden_studio_braid_ramp.png) / [profile](screenshots/lookdev/raiden_studio_profile_ramp.png) in the starting pose |
 | Arrow keys | Move the light horizontally or vertically |
 | Left mouse drag | Orbit the camera |
 | Space | Toggle turntable |
 | E | Switch between the cool studio and [sunset](screenshots/lookdev/raiden_studio_face_sunset.png) without moving the sun |
-| L | Compare P2 with [P1](screenshots/lookdev/raiden_studio_face_p1.png) at the same camera and light |
-| D | Compare P2 with [P0](screenshots/lookdev/raiden_studio_face_p0.png) |
-| R | Reset camera, lighting, palette and pose, and restore P2 |
+| 0 | [Obi and gold loops](screenshots/lookdev/raiden_studio_obi_ramp.png) in the starting pose |
+| T | Cycle through partial cover, full cover and open sky |
+| M | Compare P3.8 with [P3.7](screenshots/lookdev/raiden_studio_p37.png) at the same camera, light and cover |
+| N | Compare P3.8 with [P3.6](screenshots/lookdev/raiden_studio_face_p36.png) at the same camera, light and cover |
+| V | Compare P3.8 with P3.5 under the same cover |
+| B | Compare P3.8 with [P3.4](screenshots/lookdev/raiden_studio_obi_p34.png) at the same camera and light |
+| C | Compare P3.8 with [P3.3](screenshots/lookdev/raiden_studio_face_p33.png) at the same camera and light |
+| O | Compare P3.8 with [P3.2](screenshots/lookdev/raiden_studio_obi_p32.png) at the same camera and light |
+| H | Compare P3.8 with [P3.1](screenshots/lookdev/raiden_studio_face_p31.png) at the same camera and light |
+| F | Compare P3.8 with [P2](screenshots/lookdev/raiden_studio_face_p2.png) at the same camera and light |
+| L | Compare P3.8 with [P1](screenshots/lookdev/raiden_studio_face_p1.png) at the same camera and light |
+| D | Compare P3.8 with [P0](screenshots/lookdev/raiden_studio_face_p0.png) |
+| R | Restore the initial camera, lighting, pose and P3.8 with open sky |
 
-The same four views run through `LookdevSweep`. Build the C# project and import assets before running from the CLI.
+The first four views run by default in `LookdevSweep`. Choose the other views by name. Build the C# project and import assets before running from the CLI.
 
 ```bash
-"$GODOT" --path . res://scenes/raiden_studio.tscn -- --lookdev --lookdev-variants=ramp,p0,p1,nofill,nosunrim,sunset,sunset_p1,dbg_detail,dbg_fill,dbg_sunrim,nocomp,nometal,dbg_slot,rampid,metalmask,shade
+"$GODOT" --path . res://scenes/raiden_studio.tscn -- --lookdev --lookdev-variants=ramp,p0,p1,p2,p31,p32,p33,p34,p34_nocomp,dbg_finish,nosilk,p33_nocomp,dbg_hull,dbg_lines,nofill,nosunrim,sunset,sunset_p1,sunset_p2,dbg_detail,dbg_fill,dbg_sunrim,nocomp,nometal,dbg_slot,rampid,metalmask,shade,nofringe,dbg_face_light,nosheen,dbg_hair_light
+"$GODOT" --path . res://scenes/raiden_studio.tscn -- --lookdev --lookdev-framings=raiden_studio_braid --lookdev-variants=ramp,nohairao,dbg_hair_light
+"$GODOT" --path . res://scenes/raiden_studio.tscn -- --lookdev --lookdev-framings=raiden_studio_obi --lookdev-variants=ramp,p32,p33,p34,sunset,sunset_p32,sunset_p33,sunset_p34,dbg_outfit_ao,dbg_finish,dbg_specular
+"$GODOT" --path . res://scenes/raiden_studio.tscn -- --lookdev --lookdev-framings=raiden_studio_obi_side,raiden_studio_obi_backlight --lookdev-variants=dbg_specular
+"$GODOT" --path . res://scenes/raiden_studio.tscn -- --lookdev --lookdev-framings=raiden_studio_palm --lookdev-variants=dbg_finish
 python3 tools/check_raiden_studio.py
 ```
 
@@ -49,18 +89,142 @@ The test samples fixed regions at 1280×720 for both irises, bangs, sleeve, skin
 
 Regenerate diagnostics made before the compositor toggle fix. Neutral captures and `nocomp` now switch off the depth compositor while the material hull remains active. `check_band_separation.py` requires the matching `shade` capture to identify lit and shadowed samples independently of their final brightness.
 
+### Raiden cloth shadow control (P3.8)
+
+Press **1** in the studio for the hanging sleeve or **0** for the sash. In the garden use **2** or **0**. Press **M** to compare P3.7 and P3.8 with the same lighting. Move the sun with the arrow keys and use **E** for sunset. The **Sombra da roupa** slider scales the painted offset from 0× to 2×. **R** restores 1×.
+
+| Region | P3.7 | P3.8 | Applied bias |
+| --- | --- | --- | --- |
+| Sleeve | [Before](screenshots/lookdev/raiden_studio_p37.png) | [After](screenshots/lookdev/raiden_studio_ramp.png) | [Debug 24](screenshots/lookdev/raiden_studio_dbg_cloth_shadow.png) |
+| Sash | [Before](screenshots/lookdev/raiden_studio_obi_p37.png) | [After](screenshots/lookdev/raiden_studio_obi_ramp.png) | [Debug 24](screenshots/lookdev/raiden_studio_obi_dbg_cloth_shadow.png) |
+
+The [linear control map](looks/details/raiden_cloth_shadow.png) is bound through `LookSlot.ClothShadowTex` on Raiden’s Body slot. Red extends the shadow under the arm, along the hem and under the overlapping sash. Green extends the light across the embroidered panel and the raised fold. Equal channels cancel. Unbound slots keep the original cut.
+
+The directional light shifts the threshold by `0.12 × (R − G) × cloth_shadow_strength × cast_shade` on cloth rows 2, 3 and 5. The diffuse cut, shadow ramp and optional outer band share this threshold. Fully cast shadows receive zero bias. The contact, finish and emission masks remain independent. Debug 24 shows the applied bias after masking. The painted regions follow the supplied UV layout and have been checked in the static pose.
+
+Edit `cloth_shadow()` in [the generator](tools/generate_raiden_details.py) to reshape the folds. Run `python3 tools/generate_raiden_details.py` and reimport in Godot. Use lossless compression and disable mipmaps for this control map.
+
+```bash
+"$GODOT" --path . res://scenes/raiden_studio.tscn -- --lookdev --lookdev-framings=raiden_studio,raiden_studio_obi --lookdev-variants=ramp,p37,sunset,sunset_p37,shade,shade_p37,dbg_cloth_shadow
+"$GODOT" --path . res://scenes/raiden_studio.tscn -- --lookdev --lookdev-framings=raiden_studio_cloth_side,raiden_studio_cloth_front --lookdev-variants=shade
+"$GODOT" --path . res://scenes/raiden_studio.tscn -- --lookdev --lookdev-framings=raiden_studio_obi_cover --lookdev-variants=ramp,p37
+python3 tools/check_cloth_shadow.py
+```
+
+### Raiden facial lighting and sun elevation (P3.7)
+
+Press **2** in the studio and move the sun with **↑** and **↓**. Compare the [low sun](screenshots/lookdev/raiden_studio_sun_12_ramp.png) and [high sun](screenshots/lookdev/raiden_studio_sun_72_ramp.png) at the same azimuth. The shadow below the nose deepens and the contact shadow climbs the chin. The far cheek now has a continuous shadow below the eye. Press **4** to check the small highlight in backlight. Choose P3.6 and P3.7 in the sidebar to compare them in either scene.
+
+[Raiden’s relief map](looks/details/raiden_face_relief.png) uses red for the mirrored cheek threshold, green for the nose highlight and blue for the underside shadow. The last two use fixed face UVs and move in opposite directions with the sun. The projected neck band shares the chin response. Full cover suppresses the direct response and retains a faint glint. The irises keep their own lighting. Only Raiden uses this map, which is tuned to the supplied UVs and static pose.
+
+Regenerate the map with `python3 tools/generate_raiden_details.py` and reimport it in Godot. [Debug 23](screenshots/lookdev/raiden_studio_sun_72_dbg_face_relief.png) shows the resulting shadow in red, highlight in green and elevation weight in blue. The regression checks seven views at 1280×720.
+
+```bash
+"$GODOT" --path . res://scenes/raiden_studio.tscn -- --lookdev "--lookdev-framings=raiden_studio_face,raiden_studio_front,raiden_studio_back,raiden_studio_sun_*,raiden_studio_cover" --lookdev-variants=ramp,p36,dbg_face_relief
+python3 tools/check_face_relief.py
+```
+
+### Raiden in the shade (P3.6)
+
+In the studio or garden press **2**, then **T** twice for full cover. Select **P3.5** and **P3.6** in the sidebar to compare them. The test uses `noheadshadow` and `sunset_noheadshadow` to isolate the probe with current facial lighting. A third **T** clears the roof. **R** also resets the pose and light. The roof casts shadows only. The partial setting places its edge at the head for the default daylight angles. Moving the sun then moves the shadow across the character.
+
+| P3.5 under cover | P3.8 under cover | Partial cover | Open sky |
+| --- | --- | --- | --- |
+| [Day](screenshots/lookdev/raiden_studio_cover_p35.png) | [Day](screenshots/lookdev/raiden_studio_cover_ramp.png) | [Day](screenshots/lookdev/raiden_studio_partial_ramp.png) | [Day](screenshots/lookdev/raiden_studio_face_ramp.png) |
+| [Sunset](screenshots/lookdev/raiden_studio_cover_sunset_p35.png) | [Sunset](screenshots/lookdev/raiden_studio_cover_sunset.png) | [Sunset](screenshots/lookdev/raiden_studio_partial_sunset.png) | [Sunset](screenshots/lookdev/raiden_studio_face_sunset.png) |
+
+Raiden opts in with `CharacterLook.HeadShadowStrength = 1`. Zero skips the probe. [HeadSunProbe](scripts/HeadSunProbe.cs) measures how much of the directional light at `OutlineLightPath` reaches a disk centered on the largest face surface. It tests 21 segments against visible shadow casters, respecting their layers and excluding characters with `ApplyCharacterLook`. The segments extend to the sun's shadow distance. The probe caches results in mesh space, filters live motion with a 45 ms time constant and snaps on lookdev cuts.
+
+The [shader](shaders/genshin_toon.gdshader) uses this coverage on the face and fades it through the existing neck weight into the body's shadow map. It retains a small amount of the cheek drawing and leaves the dedicated irises alone. [Debug 22](screenshots/lookdev/raiden_studio_cover_neck_r_dbg_head_shadow.png) shows the applied weight. White marks full cover. Use [the garden](screenshots/lookdev/raiden_outdoor_cover_ramp.png) for an outdoor check.
+
+This is a single-sun approximation for the supplied rigid pose. It uses CPU triangles from opaque `MeshInstance3D` scenery, including shadow-only meshes without colliders. It does not evaluate alpha cutouts, shader displacement, skinned motion or MultiMesh instances. Thin occluders give a partial tint across the head. The ordinary shadow map still draws detailed shadows on clothing and hair.
+
+```bash
+"$GODOT" --path . res://scenes/raiden_studio.tscn -- --lookdev --lookdev-framings=raiden_studio_face,raiden_studio_back,raiden_studio_partial,raiden_studio_cover --lookdev-variants=ramp,p35,sunset,sunset_p35,noheadshadow,sunset_noheadshadow,dbg_head_shadow
+python3 tools/check_head_shadow.py
+timeout -s INT 30 "$GODOT" --path . --headless --fixed-fps 60 -s res://tools/godot/check_head_shadow.gd
+"$GODOT" --path . res://scenes/raiden_studio.tscn -- --lookdev --lookdev-framings=raiden_studio_cover_neck_r,raiden_studio_cover_neck_l --lookdev-variants=ramp,noneckblend,neckblend,rampid,dbg_head_shadow
+for side in r l; do python3 tools/check_face_neck_seam.py "screenshots/lookdev/raiden_studio_cover_neck_${side}_ramp.png"; done
+```
+
+### Raiden silk, matte cloth and gold (P3.5)
+
+Select P3.4 and P3.5 in the studio or garden sidebar. Use **1** in the studio for the sleeve and **0** in either scene for the sash. Move the camera with the mouse and the key with the arrows. Compare [p34](screenshots/lookdev/raiden_studio_obi_p34.png) with [ramp](screenshots/lookdev/raiden_studio_obi_ramp.png) or [sunset_p34](screenshots/lookdev/raiden_studio_obi_sunset_p34.png) with [sunset](screenshots/lookdev/raiden_studio_obi_sunset.png).
+
+- Body and Dress use `LookSlot.Finish = Fabric`. The woven highlight stretches along the mesh tangent, follows the light and view half-vector, and fades in occluded folds. The embroidery, dark bodice and red backing receive a weaker, broader reflection. The cloth controls apply to ramp rows 2, 3 and 5.
+- Metal and HairAccessory use `Accessory`. Only the metal ID takes the new gold response. The matcap supplies a wide warm band, the direct light adds a tighter glint, and the existing polish map controls contrast. Skin, iris, hair and the glowing emblems keep their own shading.
+- [Debug 20](screenshots/lookdev/raiden_studio_dbg_finish.png) (`dbg_finish`) maps gold to red, silk to green and matte cloth to blue. [Debug 21](screenshots/lookdev/raiden_studio_obi_dbg_specular.png) (`dbg_specular`) shows the active lobes in those channels before tint and intensity. Use `nosilk` to remove the silk lobe and `nogoldfinish` to restore the previous gold response.
+- The optional [side view](screenshots/lookdev/raiden_studio_obi_side_dbg_specular.png) moves the camera only. The [backlit view](screenshots/lookdev/raiden_studio_obi_backlight_dbg_specular.png) moves the sun only. Their framing suffixes also work outdoors.
+
+The studio regression checks the sleeve split, matte backing, camera and light response, gold contrast in daylight and sunset, and the protected palm and emblem. Rebuild the controls with the P1 generator below after changing the atlas layout.
+
+### Raiden outlines (P3.4)
+
+In the studio or garden, select [P3.3](screenshots/lookdev/raiden_outdoor_bust_p33.png) and [P3.4](screenshots/lookdev/raiden_outdoor_bust_p34.png) in the sidebar. The sweep pairs are `p33` / `p34` and `sunset_p33` / `sunset_p34`. Select **2** in the studio, then **4** to move the key across the same silhouette. Use **R** to restore daylight.
+
+- The [hull](shaders/genshin_outline.gdshader) uses the sun direction, projected normal and per-slot `LineWeight`. Lit edges taper while shaded edges thicken. Skin, hair, gold and cloth take different ink colours from the ramp IDs and local albedo. A small depth setback keeps the shell behind two-sided panels.
+- The [compositor](shaders/toon_outline.glsl) measures depth changes across opposite neighbours. It shades the nearer side of a fold and reduces the second stroke at large jumps. The mask camera writes coverage in alpha and marks styled surfaces in red. The red channel also suppresses the far-side white highlight there. Other characters keep their previous edge treatment. Reserve the dedicated mask layer for this camera.
+- [Debug 19](screenshots/lookdev/raiden_studio_dbg_hull.png) (`dbg_hull`) shows the hull in white. [Depth comparison](screenshots/lookdev/raiden_studio_dbg_lines.png) (`dbg_lines`) shows the original Sobel response in red and the new contact response in green. Use `p33_nocomp` and `p34_nocomp` to compare the two hulls alone.
+- Enable `CharacterLook.UseLineStyle` to opt in. The default `ApplyCharacterLook.OutlineLightPath` points to `../../Sun`. Without a directional light the hull keeps a neutral weight. The contact pass requires the character mask.
+
+The studio regression checks the line widths on opposite locks, the change in edge coverage around the crown, contacts on the collar and bow, and clean interiors on the skirt, eyes and cheek.
+
+### Raiden outfit contacts (P3.3)
+
+In the studio or garden, press **0** to frame the obi. Select P3.3 and P3.2 in the sidebar to isolate the contact shading. Compare [p33](screenshots/lookdev/raiden_studio_obi_p33.png) with `p32` in daylight or [sunset_p33](screenshots/lookdev/raiden_studio_obi_sunset_p33.png) with [sunset_p32](screenshots/lookdev/raiden_studio_obi_sunset_p32.png). [Debug view 18](screenshots/lookdev/raiden_studio_obi_dbg_outfit_ao.png) (`dbg_outfit_ao`) shows the effective weight. The studio test checks the collar, cuff and bow, the falloff below the belt, and preservation of the embroidery, skin, hair flower, gold glints and glowing emblem.
+
+Only Raiden's Body, Metal and Dress slots bind `OutfitAoTex`. The [outfit bake](tools/godot/bake_raiden_outfit.gd) uses the [same UV sampler](tools/godot/uv_occlusion.gd) as the hair. Each sample combines short and broad contacts from 28 rays reaching 4.6 cm at the reference scale. On the double-sided skirt, R covers the front and G the lining. The bake fades out below the belt and excludes the flower that shares the skirt atlas. The shader skips skin rows, applies two soft bands to diffuse colour and reduces the weight on gold. Specular highlights and emission have separate paths. Adjust `outfit_ao_strength` in the shader to tune the overall effect.
+
+The maps follow the supplied rigid pose. Rebuild them after changing the pose, geometry or UVs. Keep the imports linear, lossless and free of mipmaps.
+
+```bash
+timeout -s INT 180 "$GODOT" --path . --headless -s res://tools/godot/bake_raiden_outfit.gd
+"$GODOT" --path . --headless --import
+```
+
+### Raiden hair lighting (P3.2)
+
+Compare `p32` with `p31` or `sunset_p32` with `sunset_p31` to isolate the hair shader. In the studio and garden press **8** for the braid or **9** for the profile.
+
+Only the Hair slot binds `HairLightTex`. The shader uses the blue channel of the current albedo for violet streaks and the existing broken strokes for specular detail. This removes the [old rectangular reflection](screenshots/lookdev/raiden_outdoor_profile_p31.png) on the [temple](screenshots/lookdev/raiden_outdoor_profile_ramp.png). The secondary highlight responds to the light and camera through the strand direction and half-vector.
+
+[Debug view 17](screenshots/lookdev/raiden_studio_face_dbg_hair_light.png) shows local occlusion in red, tint weight in green and the crown band in blue. `nohairao` isolates contact between locks and `nosheen` isolates the added reflection. Both leave the face and ornaments on their own materials.
+
+The [hair bake](tools/godot/bake_raiden_hair.gd) casts 28 short rays per surface sample against the rigid hair, scalp and head ornaments. It derives the gradients from distance below the crown along the head's up axis. The map follows the UVs and assumes the supplied pose. It does not recompute contact for moving locks. Rebuild it after changes to the mesh or its UVs and import as linear lossless data with mipmaps disabled.
+
+```bash
+timeout -s INT 90 "$GODOT" --path . --headless -s res://tools/godot/bake_raiden_hair.gd
+"$GODOT" --path . --headless --import
+```
+
+### Raiden face lighting (P3.1)
+
+Compare `p31` with `p2` or `sunset_p31` with `sunset_p2` to isolate the face changes. In the studio or garden select **P3.1 Rosto** in the sidebar, press **2** for the close view and move the key with the arrows. Choose **P2 Cena** for the earlier facial shading. The [diagnostic view](screenshots/lookdev/raiden_studio_face_dbg_face_light.png) is available as `dbg_face_light` (16).
+
+Raiden opts in via `CharacterLook.FaceLightTex`. Regenerate `looks/details/raiden_face_light.png` with the same script as the P1 maps below. Its layout is specific to the current hairstyle and face atlas. The fringe follows the head and light direction. Deforming the hair independently would require a new projection.
+
+| Map channel | Function |
+| --- | --- |
+| R | The fringe silhouette stays in unmirrored face UVs. The shader offsets it toward the sun in head space and fades it in backlight. Compare against `nofringe`. |
+| G | Fixed lid and jaw contact continues across the existing neck projection. |
+| B | Mirrored angular threshold for the cheek, bridge and nose tip. P1's fade preserves the original jaw boundary. |
+
+Debug view 16 shows the projected fringe in red, fixed contact in green and upper iris occlusion in blue. The iris uses the P1 eye mask, preserving the lower crescent and catchlights. The face keeps geometric self-shadow disabled.
+
 ### Scene lighting (P2)
 
 Raiden opts in through the **Scene Lighting** fields on her `ApplyCharacterLook` instance. In the lineup, `FillSky` references the procedural sky and `FillSurface` references the ground material. In the studio, the paper material supplies both colours. Other characters keep the preset lighting when `FillSurface` is empty.
 
-The shader blends skylight and ground bounce according to the world-space normal. It uses a fixed blend for skin to preserve the face drawing and jaw transition. The iris keeps its P1 material. The directional rim follows the projected light vector and fades on occluded surfaces and front-facing areas. This is a stylised two-colour approximation of indirect light. Nearby objects do not contribute bounce.
+The shader blends skylight and ground bounce according to the world-space normal. It uses a fixed blend for skin to preserve the face drawing and jaw transition. Scene fill leaves the iris unchanged. The directional rim follows the projected light vector and fades on occluded surfaces and front-facing areas. This is a stylised two-colour approximation of indirect light. Nearby objects do not contribute bounce.
 
 | Control | A/B variant | Diagnostic |
 | --- | --- | --- |
 | `FillStrength` | `nofill` | `dbg_fill` (14) shows the ambient floor before albedo |
 | `SunRimStrength` | `nosunrim` | `dbg_sunrim` (15) shows the directional mask |
 
-`ramp` uses P2. `p1` disables both lighting changes. Studio-only `sunset` and `sunset_p1` compare them under the same warm key and violet sky. The `albedo` views disable scene lighting and detail controls.
+`p2` enables scene fill and directional rim. `p1` disables both lighting changes. In the studio and garden, `sunset_p2` and `sunset_p1` compare them under the same warm key and violet sky. The `albedo` views disable scene lighting and detail controls.
+
+The character mask follows the current viewport camera immediately before drawing. When an editor camera override changes the rendered view without switching the active node, the compositor skips its screen-space pass until the views match again. The material hull remains active.
 
 ### Raiden lighting details (P1)
 
@@ -71,7 +235,8 @@ The shader blends skylight and ground bounce according to the world-space normal
 | `raiden_face.png` | Face | R sets the directional shadow threshold across the cheek and nose. G blends it into the original bake and falls to zero before the jaw. B defines the nose highlight. All three follow the light-side mirror. |
 | `raiden_head.png` | Iris | B darkens the upper iris, lifts the lower crescent and isolates the catchlights. The pupil has its own neutral UV island. |
 | `raiden_head.png` | Surface | R adds segmented highlights on the hair. The strokes stay on their UV islands and their brightness follows the light and view. G controls the polish on metal fittings. |
-| `raiden_body.png` | Surface | G controls polish on the armour and settings. Only metal ID 4 receives the effect, so the broad weights can use a 256×256 map. |
+| `raiden_body.png` | Surface | R selects finish coverage. G controls polish on metal ID 4. B blends matte fabric into silk. Body and Dress share the 256×256 map. |
+| `raiden_weapon.png` | Surface | G controls polish on the guard, gold lines and studs. The grip has no generic Fresnel or specular band. |
 
 Edit the cross sections and shapes in [generate_raiden_details.py](tools/generate_raiden_details.py) using 1024×1024 atlas coordinates. These controls are independent of the albedo and the face bake. The existing material IDs still use local colour tests. Recheck the UV layout if replacing the model.
 
@@ -302,7 +467,7 @@ Pixels whose material ID (ramp row) equals `CharacterLook.MetalMaterialId` (4 = 
 
 ### Emission / glow parts
 
-`LookSlot.EmissionSource`: `AlbedoAlpha` reads the diffuse alpha (Genshin stores the glow mask there — Ganyu's body alpha is 255 only on her Vision gem), `MaskTexture` reads R of `EmissionMaskTex`. `EmissionColor` × `EmissionStrength` (HDR, default `2.5`; slots use `3`) multiplies the albedo; a soft gate drops the low-value noise Genshin masks carry. Raiden and Ayaka have no such alpha, so `tools/generate_emission_mask.py` marks their Vision gems by colour inside UV circles (`looks/emission/`). Ganyu's diffuse imports keep `fix_alpha_border = false` so the alpha mask does not rewrite neighbouring RGB.
+`LookSlot.EmissionSource`: `AlbedoAlpha` reads the diffuse alpha (Genshin stores the glow mask there — Ganyu's body alpha is 255 only on her Vision gem), `MaskTexture` reads R of `EmissionMaskTex`. `EmissionColor` × `EmissionStrength` (HDR, default `2.5`; slots use `3`) multiplies the albedo; a soft gate drops the low-value noise Genshin masks carry. Raiden and Ayaka have no such alpha, so `tools/generate_emission_mask.py` marks their Vision gems by colour inside UV circles (`looks/emission/`). The same generator writes `looks/emission/raiden_weapon.png` for the blade and violet inlays. The material ID map confines metallic reflection to the warm trim. Ganyu's diffuse imports keep `fix_alpha_border = false` so the alpha mask does not rewrite neighbouring RGB.
 
 ### Face shadow maps (baked)
 
@@ -406,7 +571,7 @@ The demo camera listens to viewport `SizeChanged` and reframes the character.
 
 ## Notes / limits
 
-- Not a 1:1 Genshin recreation (painted face SDF + hair highlight mask are lookdev extracts, not official lightmaps; compositor outline is depth Sobel without `NeedsNormalRoughness`, which blacks out custom `light()`; the models carry no vertex colors, so the CUSTOM0 width mask is 1 everywhere for now).
+- Not a 1:1 Genshin recreation (painted face SDF + hair highlight mask are lookdev extracts, not official lightmaps; compositor uses depth differences without `NeedsNormalRoughness`, which blacks out custom `light()`; the models carry no vertex colors, so the CUSTOM0 width mask is 1 everywhere for now).
 - Opt-in by design: you choose which roots get the applicator + which look resource.
 - Matching is still name/path based in the look table — the heuristics moved out of code into data.
 - Very thin lace/alpha hair may need a dedicated cutout pass later; cutout is currently disabled globally to protect depth.

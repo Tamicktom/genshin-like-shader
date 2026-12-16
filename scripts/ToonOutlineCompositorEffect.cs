@@ -26,6 +26,7 @@ public partial class ToonOutlineCompositorEffect : CompositorEffect
 		DepthEdges = 3,
 		Combined = 4,
 		CharacterMask = 5,
+		LineWeights = 6,
 	}
 
 	[ExportGroup("Detection")]
@@ -81,8 +82,9 @@ public partial class ToonOutlineCompositorEffect : CompositorEffect
 	private Rid _linearSampler;
 	private Rid _depthView;
 	private Rid _depthViewSource;
-	private Rid _characterMaskRd;
-	private ViewportTexture _characterMaskViewportTexture;
+	// Publish the texture and its view together across the main/render threads.
+	private sealed record MaskFrame(Rid Texture, ViewportTexture Owner, Transform3D View, Projection Projection);
+	private volatile MaskFrame _mask;
 	private Rid _fallbackMaskTexture;
 	private bool _shaderFailed;
 	private bool _loggedDepthFormat;
@@ -100,17 +102,19 @@ public partial class ToonOutlineCompositorEffect : CompositorEffect
 	/// <summary>
 	/// Called each frame by CharacterMaskPass with the SubViewport RD texture.
 	/// </summary>
-	public void SetCharacterMaskTexture(Rid maskRd, ViewportTexture viewportTexture)
+	public void SetCharacterMaskTexture(Rid maskRd, ViewportTexture viewportTexture, Transform3D view, Projection projection)
 	{
-		_characterMaskRd = maskRd;
-		_characterMaskViewportTexture = viewportTexture;
+		// RenderSceneData uses Forward+ clip space (flipped Y, reverse Z).
+		Projection correction = Projection.CreateDepthCorrection(true);
+		correction.Z.Z = -0.5f;
+		_mask = new MaskFrame(maskRd, viewportTexture, view, correction * projection);
 	}
 
 	// The resource can outlive the scene and its SubViewport. Release RIDs
 	// while the render thread is still running, before engine shutdown.
 	internal void ReleaseMask(ViewportTexture texture)
 	{
-		if (_characterMaskViewportTexture == texture)
+		if (_mask?.Owner == texture)
 			RenderingServer.CallOnRenderThread(Callable.From(CleanupGpu));
 	}
 
@@ -171,7 +175,15 @@ public partial class ToonOutlineCompositorEffect : CompositorEffect
 			_zNear = 0.05f;
 		}
 
-		bool maskActive = UseCharacterMask && _characterMaskRd.IsValid;
+		MaskFrame mask = _mask;
+		bool maskActive = UseCharacterMask && mask != null && mask.Texture.IsValid;
+		// The editor can override the rendered camera without changing the
+		// scene's current Camera3D. Never stamp another view's mask onto it.
+		if (maskActive && (!mask.View.IsEqualApprox(sceneData.GetCamTransform())
+			|| !mask.Projection.X.IsEqualApprox(camProj.X) || !mask.Projection.Y.IsEqualApprox(camProj.Y)
+			|| !mask.Projection.Z.IsEqualApprox(camProj.Z) || !mask.Projection.W.IsEqualApprox(camProj.W)))
+			return;
+
 		byte[] pushConstants = BuildPushConstants(size, maskActive);
 		uint viewCount = sceneBuffers.GetViewCount();
 
@@ -214,7 +226,7 @@ public partial class ToonOutlineCompositorEffect : CompositorEffect
 			Rid colorSet = UniformSetCacheRD.GetCache(_shader, 0, new Array<RDUniform> { colorUniform });
 			Rid depthSet = UniformSetCacheRD.GetCache(_shader, 1, new Array<RDUniform> { depthUniform });
 
-			Rid maskSample = maskActive ? _characterMaskRd : EnsureFallbackMaskTexture();
+			Rid maskSample = maskActive ? mask.Texture : EnsureFallbackMaskTexture();
 			if (!maskSample.IsValid)
 			{
 				continue;
@@ -349,7 +361,7 @@ public partial class ToonOutlineCompositorEffect : CompositorEffect
 			_linearSampler = _rd.SamplerCreate(samplerState);
 		}
 
-		string code = FileAccess.GetFileAsString("res://shaders/toon_outline.glsl");
+		string code = ReadComputeShaderSource();
 		if (string.IsNullOrEmpty(code))
 		{
 			GD.PushError("toon_outline_compositor: failed to read res://shaders/toon_outline.glsl");
@@ -389,6 +401,27 @@ public partial class ToonOutlineCompositorEffect : CompositorEffect
 		}
 
 		return true;
+	}
+
+	private static string ReadComputeShaderSource()
+	{
+		if (FileAccess.FileExists("res://shaders/toon_outline.glsl"))
+		{
+			string text = FileAccess.GetFileAsString("res://shaders/toon_outline.glsl");
+			if (!string.IsNullOrEmpty(text))
+			{
+				return text;
+			}
+		}
+
+		using System.IO.Stream stream = typeof(ToonOutlineCompositorEffect).Assembly.GetManifestResourceStream("toon_outline.glsl");
+		if (stream == null)
+		{
+			return "";
+		}
+
+		using var reader = new System.IO.StreamReader(stream);
+		return reader.ReadToEnd();
 	}
 
 	private byte[] BuildPushConstants(Vector2I size, bool maskActive)
@@ -436,8 +469,7 @@ public partial class ToonOutlineCompositorEffect : CompositorEffect
 
 		_depthView = default;
 		_depthViewSource = default;
-		_characterMaskRd = default;
-		_characterMaskViewportTexture = null;
+		_mask = null;
 
 		if (_shader.IsValid)
 		{

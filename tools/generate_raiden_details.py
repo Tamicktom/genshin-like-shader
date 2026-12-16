@@ -20,7 +20,7 @@ def smooth(a, b, x):
 	return t * t * (3 - 2 * t)
 
 
-def face():
+def face(refined=False, cheek_break=True):
 	# Cross sections of the moving terminator. Columns are light angles
 	# relative to the head in degrees. X is on the mirrored, far cheek.
 	angles = (0, 43, 59, 72, 82, 90)
@@ -39,6 +39,22 @@ def face():
 		(692, 20, 285, 373, 453, 502, 523),
 		(780, 20, 293, 380, 445, 491, 518),
 	]
+	if refined:
+		# Round the cheek as the key passes 60 degrees. Keep the tip of
+		# the nose lit a little longer than the philtrum and nose bridge.
+		sections[1:-1] = [
+			(330, 20, 276, 372, 444, 493, 512),
+			(372, 20, 291, 394, 462, 503, 516),
+			(405, 20, 296, 402, 473, 515, 524),
+			(427, 20, 291, 392, 462, 510, 521),
+			(445, 20, 286, 383, 440, 485, 505),
+			(465, 20, 278, 371, 415, 463, 489),
+			(488, 20, 269, 362, 424, 484, 503),
+			(512, 20, 255, 344, 445, 511, 523),
+			(560, 20, 250, 335, 456, 517, 531),
+			(618, 20, 264, 351, 443, 503, 525),
+			(692, 20, 285, 373, 453, 502, 523),
+		]
 	threshold, weight, nose = channel(), channel(), channel()
 	for a, b in zip(sections, sections[1:]):
 		for y in range(a[0], b[0]):
@@ -54,18 +70,69 @@ def face():
 						angle = angles[i - 1] + f * (angles[i] - angles[i - 1])
 						break
 				threshold.putpixel((x, y), round(255 * angle / 90))
-	# The light break narrows towards the lower lid as the sun turns away.
-	# Vary the cutoff inside it so the entire patch never switches at once.
-	for y in range(456, 518):
-		t = (y - 456) / 62
-		for x in range(313, 410):
-			edge = t - abs(x - 362) / 49
-			if edge > 0:
-				cut = 0.84 + 0.09 * t + 0.062 * edge
-				threshold.putpixel((x, y), max(threshold.getpixel((x, y)), round(255 * cut)))
+	if cheek_break:
+		# The light break narrows towards the lower lid as the sun turns away.
+		# Vary the cutoff inside it so the entire patch never switches at once.
+		for y in range(456, 518):
+			t = (y - 456) / 62
+			for x in range(313, 410):
+				edge = t - abs(x - 362) / 49
+				if refined:
+					edge = t ** 0.72 - abs(x - 366 - 10 * t) / 42
+				if edge > 0:
+					cut = 0.84 + 0.09 * t + 0.062 * edge
+					threshold.putpixel((x, y), max(threshold.getpixel((x, y)), round(255 * cut)))
 	ImageDraw.Draw(nose).polygon([(519, 451), (525, 476), (537, 486), (544, 473), (538, 458)], 255)
 	return Image.merge("RGB", (threshold.filter(ImageFilter.GaussianBlur(3)), weight,
 								nose.filter(ImageFilter.GaussianBlur(1.3))))
+
+
+def face_light():
+	# R is the silhouette at the forehead in the original (unmirrored)
+	# face UVs. Trace the parting and tips separately so the gaps survive.
+	fringe = channel()
+	draw = ImageDraw.Draw(fringe)
+	draw.polygon([(190, 938), (190, 570), (250, 531), (283, 604),
+				  (302, 706), (327, 626), (347, 676), (360, 744),
+				  (388, 821), (408, 722), (427, 667), (450, 607),
+				  (438, 661), (465, 631), (514, 606), (477, 664),
+				  (455, 711), (492, 656), (531, 615), (563, 628),
+				  (548, 685), (569, 628), (612, 625), (607, 683),
+				  (631, 627), (650, 633), (642, 697), (672, 634),
+				  (715, 622), (780, 570), (844, 569), (844, 938)], 255)
+	# G is fixed to the lids and underside of the jaw. The latter continues
+	# onto both neck meshes via the same projection as the face ramp.
+	contact = channel()
+	for y in range(118, 640):
+		for x in range(165, 859):
+			dx = abs(x - 512)
+			jaw = smooth(122, 160, y) * smooth(278, 207, y - 0.00125 * dx * dx)
+			jaw *= smooth(314, 182, dx)
+			d = (dx - 159) / 77
+			lid = 0.
+			if abs(d) < 1.1:
+				top = 569 - 12 * d * d + 5 * d
+				lid = smooth(top - 12, top + 1, y) * smooth(top + 35, top + 12, y)
+				lid *= smooth(1.1, 0.77, abs(d))
+			contact.putpixel((x, y), round(255 * max(jaw, lid * 0.80)))
+	# B is sampled on the light-facing half, unlike the fixed R/G channels.
+	return Image.merge("RGB", (fringe.filter(ImageFilter.GaussianBlur(2.1)),
+								contact.filter(ImageFilter.GaussianBlur(2)), face(refined=True).getchannel("R")))
+
+
+def face_relief():
+	# Continue the moving cheek boundary under the eye. Keep the old light
+	# island in face_light for comparisons through P3.6.
+	cheek = face(refined=True, cheek_break=False).getchannel("R")
+	glint, underside = channel(), channel()
+	# Facing the sun, both marks straddle the painted nose tip at u=0.5.
+	# They slide in opposite directions as the key moves.
+	ImageDraw.Draw(glint).polygon([(509, 453), (506, 464), (512, 478),
+								   (518, 465), (516, 456)], 255)
+	ImageDraw.Draw(underside).polygon([(500, 451), (510, 440), (515, 439),
+									   (524, 449), (517, 456), (512, 460), (505, 457)], 255)
+	return Image.merge("RGB", (cheek, glint.filter(ImageFilter.GaussianBlur(1.2)),
+								underside.filter(ImageFilter.GaussianBlur(1.8))))
 
 
 def head():
@@ -130,12 +197,93 @@ def body():
 	draw.rectangle((390, 595, 568, 801), 182)
 	draw.rectangle((954, 0, 1023, 173), 146)
 	draw.rectangle((834, 746, 1023, 1001), 244)
+
+	# Body and Dress share this layout. R selects the finish, B varies from
+	# matte to silk. Keep exposed skin, flowers and emblem islands clear.
+	fabric, silk = channel(), channel()
+	coverage, sheen = ImageDraw.Draw(fabric), ImageDraw.Draw(silk)
+
+	def panel(points, weight):
+		coverage.polygon(points, 255)
+		sheen.polygon(points, weight)
+
+	# Long skirt panels, folded collar, light sleeves and their patterned lining.
+	panel([(0, 0), (391, 0), (391, 495), (0, 495)], 174)
+	panel([(0, 496), (370, 496), (370, 699), (0, 699)], 205)
+	panel([(396, 0), (838, 0), (838, 54), (396, 54)], 163)
+	# Both ends of the split upper sleeve need the same weight and padding.
+	panel([(605, 44), (773, 44), (773, 157), (680, 138), (605, 138)], 205)
+	panel([(0, 700), (452, 700), (452, 797), (365, 882), (60, 895), (0, 899)], 205)
+	panel([(0, 980), (135, 885), (355, 882), (539, 936), (539, 1023), (0, 1023)], 188)
+	# Dampen the woven motifs in the sleeves. The warm details stay textile.
+	sheen.polygon([(149, 721), (451, 721), (451, 797), (363, 881), (116, 881)], 54)
+	sheen.polygon([(0, 980), (135, 885), (313, 885), (229, 985), (0, 999)], 54)
+	# Matte bodice, stocking and red backing. Satin sash above the braided cord.
+	# Follow the diagonal armour edge to avoid both hands on the same atlas.
+	panel([(394, 170), (461, 170), (461, 196), (549, 288), (636, 282),
+		  (591, 469), (394, 469)], 0)
+	panel([(833, 0), (946, 0), (1023, 184), (1023, 359), (754, 359)], 0)
+	panel([(765, 416), (897, 512), (1023, 453), (1023, 585), (765, 585)], 0)
+	panel([(758, 588), (1023, 588), (1023, 718), (976, 800), (765, 776)], 71)
+	panel([(510, 830), (935, 830), (914, 949), (542, 949)], 36)
+	panel([(439, 794), (647, 791), (708, 743), (831, 780), (994, 799),
+		  (994, 821), (928, 846), (830, 846), (741, 824),
+		  (644, 846), (517, 846), (439, 822)], 245)
+	sheen.rectangle((511, 864, 934, 894), 5)
+	# Include the gold fittings but leave both circular emblems on their
+	# existing response, including the thin gold inlays around the glow.
+	for box in [(690, 269, 799, 395), (668, 577, 792, 713),
+				(390, 595, 568, 701), (954, 0, 1023, 173), (834, 746, 1023, 801)]:
+		coverage.rectangle(box, 255)
+	coverage.ellipse((450, 694, 557, 803), 0)
+	coverage.ellipse((920, 873, 1012, 965), 0)
+	blur = ImageFilter.GaussianBlur(2.5)
+	return Image.merge("RGB", (fabric.filter(blur), gold, silk.filter(blur))).resize((256, 256), Image.Resampling.BOX)
+
+
+def cloth_shadow():
+	# Body UVs. Red extends shadow, green extends light. The hanging sleeve
+	# runs left to right in the atlas, with its cuff along the top edge.
+	shade, light = channel(), channel()
+	dark, bright = ImageDraw.Draw(shade), ImageDraw.Draw(light)
+	# Turn the cloth under the arm and let a broad lit plane sweep around
+	# the embroidered crest. Stop short of the clasp and the separate lining.
+	dark.polygon([(58, 707), (56, 872), (167, 865), (189, 839),
+				  (140, 815), (107, 768), (99, 706)], 170)
+	bright.polygon([(116, 706), (128, 758), (169, 810), (221, 848),
+					(262, 851), (303, 819), (325, 777), (354, 706)], 136)
+	dark.polygon([(358, 706), (335, 765), (308, 811), (333, 841),
+				  (385, 821), (428, 788), (440, 706)], 142)
+	# The upper sash folds across the red backing. Keep its crest lit and
+	# turn the lower lip into shade before the knot. Leave the cord clear.
+	bright.polygon([(649, 800), (708, 755), (753, 781), (813, 798),
+					(786, 812), (741, 801), (698, 791)], 128)
+	dark.polygon([(650, 818), (695, 806), (734, 815), (784, 826),
+				  (819, 818), (812, 845), (753, 838), (704, 823)], 218)
+	dark.polygon([(690, 829), (768, 839), (812, 845), (802, 858),
+				  (749, 857), (719, 844)], 190)
+	bright.polygon([(703, 919), (750, 907), (792, 912),
+					(774, 923), (736, 927)], 114)
+	blur = ImageFilter.GaussianBlur(4)
+	return Image.merge("RGB", (shade.filter(blur), light.filter(blur), channel())).resize(
+		(512, 512), Image.Resampling.BOX)
+
+
+def weapon():
+	# Satin on the wide guard faces, brighter on the narrow gold inlays.
+	gold = channel()
+	draw = ImageDraw.Draw(gold)
+	draw.rectangle((245, 0, 1023, 1023), 65)
+	draw.rectangle((245, 0, 438, 1023), 154)
+	draw.rectangle((245, 422, 438, 495), 208)
 	return Image.merge("RGB", (channel(), gold, channel())).resize((256, 256), Image.Resampling.BOX)
 
 
 if __name__ == "__main__":
 	OUT.mkdir(parents=True, exist_ok=True)
-	for name, build in [("face", face), ("head", head), ("body", body)]:
+	for name, build in [("face", face), ("face_light", face_light),
+					("face_relief", face_relief), ("head", head), ("body", body),
+					("cloth_shadow", cloth_shadow), ("weapon", weapon)]:
 		path = OUT / f"raiden_{name}.png"
 		build().save(path)
 		print(path.relative_to(OUT.parent.parent))

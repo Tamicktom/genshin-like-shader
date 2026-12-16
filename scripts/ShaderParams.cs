@@ -41,6 +41,8 @@ public static class ShaderParams
 	public const string SkyFill = "sky_fill";
 	public const string GroundFill = "ground_fill";
 	public const string FillStrength = "fill_strength";
+	public const string HeadShadowStrength = "head_shadow_strength";
+	public const string HeadShadowCoverage = "head_shadow_coverage";
 	public const string SunRimStrength = "sun_rim_strength";
 
 	//* Shadow ramp (Genshin-style per-material-ID ramp; off = shadow_color)
@@ -94,6 +96,10 @@ public static class ShaderParams
 	public const string RimStrength = "rim_strength";
 
 	//* Outline
+	public const string UseLineStyle = "use_line_style";
+	public const string LineWeight = "line_weight";
+	public const string LineLightDirection = "line_light_direction";
+	public const string OutlineMaskLayer = "outline_mask_layer";
 	public const string OutlineTint = "outline_tint";
 	public const string OutlineDarken = "outline_darken";
 	public const string OutlineSaturation = "outline_saturation";
@@ -116,8 +122,25 @@ public static class ShaderParams
 	public const string FaceSideSign = "face_side_sign";
 	public const string HeadForward = "head_forward";
 	public const string HeadRight = "head_right";
+	public const string FaceReliefTex = "face_relief_tex";
+	public const string UseFaceRelief = "use_face_relief";
+	public const string FaceLightTex = "face_light_tex";
+	public const string UseFaceLight = "use_face_light";
+	public const string FringeStrength = "fringe_strength";
 	public const string DetailMode = "detail_mode";
 	public const string DetailTex = "detail_tex";
+	public const string SurfaceFinish = "surface_finish";
+	public const string SilkStrength = "silk_strength";
+	public const string GoldFinishStrength = "gold_finish_strength";
+	public const string OutfitAoTex = "outfit_ao_tex";
+	public const string UseOutfitAo = "use_outfit_ao";
+	public const string ClothShadowTex = "cloth_shadow_tex";
+	public const string UseClothShadow = "use_cloth_shadow";
+	public const string ClothShadowStrength = "cloth_shadow_strength";
+	public const string HairLightTex = "hair_light_tex";
+	public const string UseHairLight = "use_hair_light";
+	public const string HairOcclusionStrength = "hair_occlusion_strength";
+	public const string HairSheenStrength = "hair_sheen_strength";
 	public const string HairHighlightTex = "hair_highlight_tex";
 	public const string UseHairHighlight = "use_hair_highlight";
 	public const string HairHighlightBlend = "hair_highlight_blend";

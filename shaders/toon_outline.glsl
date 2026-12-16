@@ -26,7 +26,7 @@ layout(push_constant, std430) uniform Params {
 	vec4 highlight_color;
 
 	float z_near;
-	float debug_mode; // 0 Final, 1 RawDepth, 3 DepthEdges, 4 Combined, 5 CharacterMask
+	float debug_mode; // 0 Final, 1 RawDepth, 3 DepthEdges, 4 Combined, 5 CharacterMask, 6 LineWeights
 	float use_character_mask; // 0/1
 	float _pad1;
 } params;
@@ -47,7 +47,7 @@ float linear_depth(ivec2 c) {
 	return params.z_near / max(d, params.z_near / max_z);
 }
 
-float sobel_depth(ivec2 coord) {
+vec2 depth_edges(ivec2 coord) {
 	int t = max(int(round(params.thickness)), 1);
 	float nw = linear_depth(coord + ivec2(-t, -t));
 	float n = linear_depth(coord + ivec2(0, -t));
@@ -64,7 +64,17 @@ float sobel_depth(ivec2 coord) {
 	float center = linear_depth(coord);
 	float rel = edge / max(center, 0.05);
 	float thresh = max(params.depth_threshold, 0.001);
-	return smoothstep(thresh, thresh * 2.5, rel);
+	float sobel = smoothstep(thresh, thresh * 2.5, rel);
+
+	// Positive second differences select the nearer lip of a fold. A
+	// constant depth slope cancels, avoiding stripes on grazing surfaces.
+	vec4 gap = (vec4(n + s, w + e, nw + se, ne + sw) - 2.0 * center) / max(center, 0.05);
+	// Blend axial and diagonal support to soften single-pixel stairs after MSAA.
+	vec4 contact = smoothstep(vec4(thresh * 0.025), vec4(thresh * 0.14), gap);
+	float support = 0.54 * max(contact.x, contact.y) + 0.23 * (contact.z + contact.w);
+	// At large discontinuities the hull already supplies the silhouette.
+	float exterior = smoothstep(0.045, 0.20, max(max(gap.x, gap.y), max(gap.z, gap.w)));
+	return vec2(sobel, support * mix(0.63, 0.21, exterior));
 }
 
 // Far side of a 1px depth jump (larger linear Z = farther from camera).
@@ -87,22 +97,19 @@ float highlight_mask(ivec2 coord) {
 
 // Sample character coverage; max over a small neighborhood so hull/Sobel
 // dilation still sees the silhouette when the mask is half-resolution.
-float character_mask(ivec2 coord) {
+vec2 character_mask(ivec2 coord) {
 	if (params.use_character_mask < 0.5) {
-		return 1.0;
+		return vec2(1.0, 0.0);
 	}
-	vec2 uv = (vec2(coord) + 0.5) / params.raster_size;
-	float m = 0.0;
 	vec2 px = 1.0 / params.raster_size;
-	m = max(m, texture(mask_sampler, uv).a);
-	m = max(m, texture(mask_sampler, uv + vec2(px.x, 0.0)).a);
-	m = max(m, texture(mask_sampler, uv - vec2(px.x, 0.0)).a);
-	m = max(m, texture(mask_sampler, uv + vec2(0.0, px.y)).a);
-	m = max(m, texture(mask_sampler, uv - vec2(0.0, px.y)).a);
-	// Opaque character pixels may write alpha=1 or opaque RGB with alpha=1;
-	// also accept luma when alpha is unused.
-	float rgb = max(texture(mask_sampler, uv).r, max(texture(mask_sampler, uv).g, texture(mask_sampler, uv).b));
-	return max(m, rgb);
+	vec2 uv = (vec2(coord) + 0.5) * px;
+	// A = coverage. R = surfaces opting into the finer edge treatment.
+	vec2 m = texture(mask_sampler, uv).ar;
+	m = max(m, texture(mask_sampler, uv + vec2(px.x, 0.0)).ar);
+	m = max(m, texture(mask_sampler, uv - vec2(px.x, 0.0)).ar);
+	m = max(m, texture(mask_sampler, uv + vec2(0.0, px.y)).ar);
+	m = max(m, texture(mask_sampler, uv - vec2(0.0, px.y)).ar);
+	return vec2(m.x, smoothstep(0.02, 0.65, m.y));
 }
 
 void main() {
@@ -112,8 +119,10 @@ void main() {
 		return;
 	}
 
-	float mask = character_mask(uv);
-	float edge = sobel_depth(uv);
+	vec2 coverage = character_mask(uv);
+	float mask = coverage.x;
+	vec2 edges = depth_edges(uv);
+	float edge = mix(edges.x, edges.y, coverage.y);
 	float gated = edge * mix(params.environment_outline_strength, 1.0, mask);
 	int mode = int(params.debug_mode + 0.5);
 
@@ -133,12 +142,17 @@ void main() {
 		return;
 	}
 
+	if (mode == 6) {
+		imageStore(color_image, uv, vec4(edges.x * mask, edges.y * mask * coverage.y, 0.0, 1.0));
+		return;
+	}
+
 	vec4 color = imageLoad(color_image, uv);
 	color.rgb *= mix(vec3(1.0), params.outline_color.rgb, clamp(gated * params.outline_strength, 0.0, 1.0));
 
 	if (params.highlight_strength > 0.001) {
 		int y_off = int(round(params.highlight_y_offset));
-		float hi = highlight_mask(uv + ivec2(0, y_off)) * params.highlight_strength * mask;
+		float hi = highlight_mask(uv + ivec2(0, y_off)) * params.highlight_strength * mask * (1.0 - coverage.y);
 		color.rgb += params.highlight_color.rgb * clamp(hi, 0.0, 1.0);
 	}
 
