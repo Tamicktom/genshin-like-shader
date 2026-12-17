@@ -6,7 +6,7 @@ using static Godot.Mathf;
 internal sealed class GardenMesh
 {
 	// UV.x matches the treatments in outdoor_land.gdshader. Zero is reserved for the lawn.
-	internal enum Paint { Wood = 1, Stone, Grass, Blossom, Light, Bark, Lacquer }
+	internal enum Paint { Wood = 1, Stone, Grass, Blossom, Light, Bark, Lacquer, Paper }
 	private readonly List<Vector3> _points = new();
 	private readonly List<Vector3> _normals = new();
 	private readonly List<Color> _colors = new();

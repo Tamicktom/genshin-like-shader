@@ -187,6 +187,10 @@ public partial class LookSlot : Resource
 	[Export]
 	public SurfaceFinish Finish { get; set; }
 
+	/// <summary>Use the second hair pattern in B or soften polished accessory gold.</summary>
+	[Export]
+	public bool RefinedReflections { get; set; }
+
 	public bool Matches(string meshName, string texturePath, string materialName)
 	{
 		if (!string.IsNullOrEmpty(SourceMaterialName) && SourceMaterialName != materialName)

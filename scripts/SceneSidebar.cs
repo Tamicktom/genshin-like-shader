@@ -99,6 +99,8 @@ public partial class SceneSidebar : CanvasLayer
 		("Sombra externa do rosto (22)", 22),
 		("Luz vertical e nariz (23)", 23),
 		("Sombra da roupa (24)", 24),
+		("Mechas e ouro (25)", 25),
+		("Luz local (26)", 26),
 	};
 
 	private const float SidebarWidth = 284f;
@@ -123,7 +125,10 @@ public partial class SceneSidebar : CanvasLayer
 	private Label _sunPitchValue;
 	private HSlider _sunEnergySlider;
 	private Label _sunEnergyValue;
-	private CheckButton _sunsetToggle;
+	private VBoxContainer _timeControls;
+	private CheckButton _sunsetToggle, _cycleToggle, _interiorToggle, _lampToggle;
+	private HSlider _hourSlider, _distanceSlider;
+	private Label _hourValue, _distanceValue;
 	private CheckButton _fogToggle;
 	private CheckButton _glowToggle;
 	private CheckButton _spinToggle;
@@ -852,7 +857,29 @@ public partial class SceneSidebar : CanvasLayer
 			_sunEnergyValue.Text = $"{value:0.00}";
 		});
 
-		_sunsetToggle = AddToggleRow(lightBody, "Pôr do Sol (E)", pressed =>
+		_timeControls = new VBoxContainer();
+		lightBody.AddChild(_timeControls);
+		(_hourSlider, _hourValue) = AddSliderRow(_timeControls, "Hora do dia", 0f, 24f, 0.05f, value =>
+		{
+			if (!_syncingUi) _studio?.SetHour((float)value);
+		});
+		_cycleToggle = AddToggleRow(_timeControls, "Ciclo dia/noite (Y)", pressed =>
+		{
+			if (!_syncingUi && _studio != null) _studio.Cycling = pressed;
+		});
+		_interiorToggle = AddToggleRow(_timeControls, "Interior (I)", pressed =>
+		{
+			if (!_syncingUi) _studio?.SetInterior(pressed);
+		});
+		_lampToggle = AddToggleRow(_timeControls, "Lanterna (U)", pressed =>
+		{
+			if (!_syncingUi) _studio?.SetLamp(pressed);
+		});
+		(_distanceSlider, _distanceValue) = AddSliderRow(_timeControls, "Distância lateral", 0.85f, 4f, 0.05f, value =>
+		{
+			if (!_syncingUi) _studio?.SetLampDistance((float)value);
+		});
+		_sunsetToggle = AddToggleRow(_timeControls, "Pôr do Sol (E)", pressed =>
 		{
 			if (_syncingUi || _studio == null || !GodotObject.IsInstanceValid(_studio)) return;
 			_studio.SetSunsetMode(pressed);
@@ -918,7 +945,7 @@ public partial class SceneSidebar : CanvasLayer
 		_lightingModeBox.AddThemeConstantOverride("separation", 4);
 		shaderBody.AddChild(_lightingModeBox);
 
-		var modeLabel = new Label { Text = "Pipeline Raiden (D / L / F / H / O / C / B / V / N / M)" };
+		var modeLabel = new Label { Text = "Pipeline Raiden (D L F H O C B V N M J P)" };
 		modeLabel.AddThemeFontSizeOverride("font_size", 11);
 		modeLabel.AddThemeColorOverride("font_color", new Color(0.75f, 0.78f, 0.88f));
 		_lightingModeBox.AddChild(modeLabel);
@@ -927,7 +954,7 @@ public partial class SceneSidebar : CanvasLayer
 		modeRow.AddThemeConstantOverride("h_separation", 6);
 		_lightingModeBox.AddChild(modeRow);
 
-		foreach ((int version, string label) in new[] { (0, "P0 Base"), (1, "P1 Detalhes"), (2, "P2 Cena"), (3, "P3.1 Rosto"), (4, "P3.2 Cabelo"), (5, "P3.3 Roupa"), (6, "P3.4 Contorno"), (7, "P3.5 Brilho"), (8, "P3.6 Sombra"), (9, "P3.7 Relevo"), (10, "P3.8 Tecido") })
+		foreach ((int version, string label) in new[] { (0, "P0 Base"), (1, "P1 Detalhes"), (2, "P2 Cena"), (3, "P3.1 Rosto"), (4, "P3.2 Cabelo"), (5, "P3.3 Roupa"), (6, "P3.4 Contorno"), (7, "P3.5 Brilho"), (8, "P3.6 Sombra"), (9, "P3.7 Relevo"), (10, "P3.8 Tecido"), (11, "P3.9 Reflexos"), (12, "P4.0 Ambiente") })
 		{
 			var btn = new Button
 			{
@@ -950,7 +977,7 @@ public partial class SceneSidebar : CanvasLayer
 		var cover = new Button { Text = "Cobertura (T)" };
 		ApplyButtonStyle(cover);
 		cover.Pressed += () => _studio?.CycleCover();
-		modeRow.AddChild(cover);
+		_lightingModeBox.AddChild(cover);
 
 		(_clothShadowSlider, _clothShadowValue) = AddSliderRow(_lightingModeBox,
 			"Sombra da roupa", 0f, 2f, 0.05f, value =>
@@ -1194,7 +1221,7 @@ public partial class SceneSidebar : CanvasLayer
 		}
 
 		// Studio-only controls
-		_sunsetToggle.Visible = _studio != null;
+		_timeControls.Visible = _studio != null;
 		_lightingModeBox.Visible = _studio != null;
 		_fogToggle.Visible = _worldEnv?.Environment != null && _boundScenePath != "res://scenes/raiden_studio.tscn";
 		_glowToggle.Visible = _worldEnv?.Environment != null;
@@ -1275,6 +1302,15 @@ public partial class SceneSidebar : CanvasLayer
 
 			if (_studio != null && GodotObject.IsInstanceValid(_studio))
 			{
+				int minutes = Mathf.RoundToInt(_studio.Hour * 60) % 1440;
+				_hourSlider.Value = _studio.Hour;
+				_hourValue.Text = $"{minutes / 60:00}:{minutes % 60:00}";
+				_cycleToggle.ButtonPressed = _studio.Cycling;
+				_interiorToggle.ButtonPressed = _studio.Inside;
+				_lampToggle.ButtonPressed = _studio.LampOn;
+				_distanceSlider.Value = _studio.LampDistance;
+				_distanceSlider.Editable = _studio.LampOn;
+				_distanceValue.Text = $"{_studio.LampDistance:0.00} m";
 				if (_sunsetToggle.ButtonPressed != _studio.IsSunset)
 				{
 					_sunsetToggle.ButtonPressed = _studio.IsSunset;

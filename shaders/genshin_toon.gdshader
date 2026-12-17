@@ -47,6 +47,8 @@ uniform vec4 ambient_color : source_color = vec4(0.78, 0.8, 0.9, 1.0);
 uniform float ambient_max_blend : hint_range(0.0, 1.0) = 1.0;
 
 group_uniforms SceneLighting;
+uniform bool environment_lighting = true;
+uniform vec3 environment_fill = vec3(1.0);
 uniform bool use_scene_lighting = false;
 uniform vec4 sky_fill : source_color = vec4(0.5, 0.65, 0.95, 1.0);
 uniform vec4 ground_fill : source_color = vec4(0.54, 0.64, 0.7, 1.0);
@@ -93,7 +95,9 @@ group_uniforms SurfaceFinish;
 uniform int surface_finish : hint_enum("Off", "Fabric", "Accessory") = 0;
 uniform float silk_strength : hint_range(0.0, 2.0) = 1.0;
 uniform float gold_finish_strength : hint_range(0.0, 1.0) = 1.0;
+uniform bool refined_reflections = false;
 const int FINISH_FABRIC = 1;
+const int FINISH_ACCESSORY = 2;
 
 group_uniforms OuterShadow;
 // Thin second terminator band inside the main shadow. Strength 0 = off (current look).
@@ -207,7 +211,9 @@ group_uniforms Debug;
 // 22 external shadow weight on face and neck.
 // 23 nose shadow, compact glint, elevation response.
 // 24 applied cloth bias (R expands shadow, G expands light).
-uniform int debug_view : hint_range(0, 24) = 0;
+// 25 refined hair strokes, broad gold band and narrow flash.
+// 26 local diffuse light before albedo.
+uniform int debug_view : hint_range(0, 26) = 0;
 // Slot index uploaded per material so mismatched presets are visible.
 uniform float debug_slot_id : hint_range(0.0, 8.0) = 0.0;
 
@@ -347,13 +353,16 @@ void fragment() {
 
 	// Gentle flat fill — keep this low so lit areas are not washed out.
 	// Combined with ambient_max_blend in light() to approximate max(indirect, direct).
-	EMISSION = ALBEDO * ambient_color.rgb * ambient_strength;
 	v_ambient = ambient_color.rgb * ambient_strength;
 	if (use_scene_lighting) {
 		vec3 up_normal = mat3(INV_VIEW_MATRIX) * NORMAL;
 		v_ambient = mix(v_ambient, hemisphere(up_normal, v_ramp_row) * ambient_strength, fill_strength);
-		EMISSION = ALBEDO * v_ambient;
 	}
+	if (environment_lighting) {
+		// Preserve some of the painted eye contrast in low light.
+		v_ambient *= detail_mode == DETAIL_IRIS ? mix(vec3(1.0), environment_fill, 0.48) : environment_fill;
+	}
+	EMISSION = ALBEDO * v_ambient;
 
 	if (emission_source != 0 && emission_strength > 0.0) {
 		float mask = emission_source == 1 ? tex.a : texture(emission_mask_tex, UV).r;
@@ -448,408 +457,445 @@ vec3 finish_reflections(vec3 weights, float nh, float across, float shade,
 }
 
 void light() {
-	float soft = max(shadow_smoothness, 0.001);
-	float face_soft = max(face_shadow_softness, 0.001);
-	float wrap_ndl;
-	float ndl_shade;
-	float signed_ndl = dot(NORMAL, LIGHT);
-	float face_map_value = 0.0;
-	float face_angle = 0.0;
-	float ramp_u = 1.0;
-	vec3 detail = v_detail;
-	float fringe = 0.0;
-	float contact = 0.0;
-	bool relief = use_face_relief && use_face_light && LIGHT_IS_DIRECTIONAL;
-	float elevation = 0.0;
-	float nose_shadow = 0.0;
-	float nose_glint = 0.0;
-
-	vec3 neck_projection = vec3(0.0);
-	if (use_face_neck_blend && abs(v_ramp_row) < 0.5) {
-		neck_projection = texture(face_neck_blend_tex, v_uv).rgb;
-	}
-	float neck_blend = neck_projection.r;
-	float face_weight = use_face_shadow ? 1.0 : neck_blend;
-	// Genshin-style cast shadows: remap shadow-map attenuation into the same
-	// cel band. Multiplying DIFFUSE by ATTENUATION would crush shadowed areas
-	// to black/ambient instead of the cool shadow tint.
-	// Widen the remap with fwidth so the silhouette tracks screen pixels
-	// instead of crawling across shadow-map texels as the caster rotates.
-	float cast_soft = max(cast_shadow_softness, 0.001);
-	float cast_aa = max(cast_soft, fwidth(ATTENUATION) * 1.5);
-	float cast_shade = mix(1.0, smoothstep(0.0, cast_aa, ATTENUATION), cast_shadow_strength * (1.0 - neck_blend));
-
-	// Offset the cut and ramp together. Fully cast shadows ignore the map.
-	float cloth_bias = 0.0;
-	if (use_cloth_shadow && LIGHT_IS_DIRECTIONAL && cloth_row(v_ramp_row)) {
-		vec2 control = texture(cloth_shadow_tex, v_uv).rg;
-		cloth_bias = (control.r - control.g) * cloth_shadow_strength * cast_shade;
-	}
-	float body_threshold = shadow_threshold + 0.12 * cloth_bias;
-	// Preserve the body's normal lighting outside the projected neck band.
-	float body_wrap = mix(signed_ndl, 1.0, light_wrap) - 0.085 * v_hair.r;
-	float body_shade = use_one_sided_step
-		? smoothstep(0.0, soft, body_wrap - body_threshold)
-		: smoothstep(body_threshold - soft, body_threshold + soft, body_wrap);
-	float body_ramp_u = clamp(1.0 - (body_threshold - body_wrap) / max(ramp_shadow_width, 0.01), 0.0, 1.0);
-	wrap_ndl = body_wrap;
-	ndl_shade = body_shade;
-	ramp_u = body_ramp_u;
-
-	if (face_weight > 0.0) {
-		// URP-compatible face lightmap: one directional gradient in R, mirrored
-		// by light side. LIGHT is view-space; convert to world for head axes.
-		vec3 light_world = normalize((INV_VIEW_MATRIX * vec4(LIGHT, 0.0)).xyz);
-		vec2 light_xz = length(light_world.xz) > 0.0001 ? normalize(light_world.xz) : normalize(head_forward.xz);
-		// Rotate light around Y by face_yaw_offset (radians).
-		float cy = cos(face_yaw_offset);
-		float sy = sin(face_yaw_offset);
-		light_xz = vec2(cy * light_xz.x - sy * light_xz.y, sy * light_xz.x + cy * light_xz.y);
-
-		vec2 forward_xz = normalize(head_forward.xz);
-		vec2 right_xz = normalize(head_right.xz);
-
-		float dot_f = face_forward_sign * dot(forward_xz, light_xz);
-		float dot_r = clamp(face_side_sign * dot(right_xz, light_xz), -1.0, 1.0);
-		// Fade out just *past* 90° so a pure side light still fully lights the near half.
-		float front = smoothstep(-2.0 * face_soft, 0.0, dot_f);
-
-		// acos/PI*2 ∈ [0,2]. Remap so front ≈ 0 and side ≈ 1: lit when map > angle.
-		float dot_r_acos = (acos(dot_r) / PI) * 2.0;
-		face_angle = (dot_r < 0.0) ? (dot_r_acos - 1.0) : (1.0 - dot_r_acos);
-
-		vec2 base_face_uv = use_face_shadow ? v_uv : neck_projection.gb;
-		if (!use_face_shadow && v_neck_side < 0.0) {
-			base_face_uv.x = 2.0 * face_mirror_axis - base_face_uv.x;
+	// Keep distance falloff continuous. Only the key drives the face map,
+	// cel terminator, ambient subtraction, rim and material highlights.
+	if (!LIGHT_IS_DIRECTIONAL) {
+		if (environment_lighting && v_mask_pass < 0.5 && detail_mode != DETAIL_IRIS
+				&& (debug_view == 0 || debug_view == 26)) {
+			vec3 flux = LIGHT_COLOR * ATTENUATION;
+			float peak = max(max(flux.r, flux.g), flux.b);
+			// Use the same response on both sides of the face / neck boundary.
+			float wrap = skin_or_face(v_ramp_row) ? 0.64 : smoothstep(-0.55, 0.8, dot(NORMAL, LIGHT));
+			DIFFUSE_LIGHT += 0.86 * wrap * flux / (1.0 + peak);
 		}
-		vec2 face_uv = vec2(2.0 * face_mirror_axis - base_face_uv.x, base_face_uv.y);
-		vec2 sample_uv = (dot_r < 0.0) ? face_uv : base_face_uv;
-		face_map_value = texture(face_shadow_tex, sample_uv).r;
-		float edge_soft = face_soft;
-		if (use_face_light) {
-			// The jaw straddles the seam. Sample the same fixed contact
-			// pattern on both sides and fade it with the neck projection.
-			contact = texture(face_light_tex, base_face_uv).g * face_weight;
-			vec3 up = normalize(cross(head_forward, head_right));
-			vec2 sun = vec2(dot(light_world, head_right), dot(light_world, up));
-			if (relief) {
-				// Keep the jaw projection continuous and fade the direct response under cover.
-				float visible = 1.0 - head_shadow_coverage * head_shadow_strength;
-				elevation = smoothstep(0.16, 0.96, sun.y) * visible;
-				// Extend the existing under-chin contact toward the jawline, stopping
-				// below the mouth. Use the projected UV on the neck as well.
-				float chin = 1.0 - smoothstep(0.27, 0.32, base_face_uv.y);
-				float raised = texture(face_light_tex, base_face_uv - vec2(0.0, 0.046)).g;
-				contact = mix(contact, max(contact, raised * face_weight), chin * elevation);
-				contact *= 1.0 + 0.55 * elevation;
-				if (use_face_shadow && detail_mode == DETAIL_FACE) {
-					// The tip slides toward the key, the cast mark in the opposite
-					// direction. Both cross the centre continuously at frontal light.
-					vec2 peak = base_face_uv - vec2(0.007 * sun.x, 0.005 * elevation);
-					vec2 foot = base_face_uv + vec2(0.014 * sun.x, 0.010 * elevation);
-					nose_glint = texture(face_relief_tex, peak).g * (0.30 + 0.70 * visible);
-					nose_shadow = texture(face_relief_tex, foot).b * (0.25 + 0.68 * elevation) * visible * front;
+	} else if (debug_view != 26) {
+		float soft = max(shadow_smoothness, 0.001);
+		float face_soft = max(face_shadow_softness, 0.001);
+		float wrap_ndl;
+		float ndl_shade;
+		float signed_ndl = dot(NORMAL, LIGHT);
+		float face_map_value = 0.0;
+		float face_angle = 0.0;
+		float ramp_u = 1.0;
+		vec3 detail = v_detail;
+		float fringe = 0.0;
+		float contact = 0.0;
+		bool relief = use_face_relief && use_face_light;
+		float elevation = 0.0;
+		float nose_shadow = 0.0;
+		float nose_glint = 0.0;
+
+		vec3 neck_projection = vec3(0.0);
+		if (use_face_neck_blend && abs(v_ramp_row) < 0.5) {
+			neck_projection = texture(face_neck_blend_tex, v_uv).rgb;
+		}
+		float neck_blend = neck_projection.r;
+		float face_weight = use_face_shadow ? 1.0 : neck_blend;
+		// Genshin-style cast shadows: remap shadow-map attenuation into the same
+		// cel band. Multiplying DIFFUSE by ATTENUATION would crush shadowed areas
+		// to black/ambient instead of the cool shadow tint.
+		// Widen the remap with fwidth so the silhouette tracks screen pixels
+		// instead of crawling across shadow-map texels as the caster rotates.
+		float cast_soft = max(cast_shadow_softness, 0.001);
+		float cast_aa = max(cast_soft, fwidth(ATTENUATION) * 1.5);
+		float cast_shade = mix(1.0, smoothstep(0.0, cast_aa, ATTENUATION), cast_shadow_strength * (1.0 - neck_blend));
+
+		// Offset the cut and ramp together. Fully cast shadows ignore the map.
+		float cloth_bias = 0.0;
+		if (use_cloth_shadow && cloth_row(v_ramp_row)) {
+			vec2 control = texture(cloth_shadow_tex, v_uv).rg;
+			cloth_bias = (control.r - control.g) * cloth_shadow_strength * cast_shade;
+		}
+		float body_threshold = shadow_threshold + 0.12 * cloth_bias;
+		// Preserve the body's normal lighting outside the projected neck band.
+		float body_wrap = mix(signed_ndl, 1.0, light_wrap) - 0.085 * v_hair.r;
+		float body_shade = use_one_sided_step
+			? smoothstep(0.0, soft, body_wrap - body_threshold)
+			: smoothstep(body_threshold - soft, body_threshold + soft, body_wrap);
+		float body_ramp_u = clamp(1.0 - (body_threshold - body_wrap) / max(ramp_shadow_width, 0.01), 0.0, 1.0);
+		wrap_ndl = body_wrap;
+		ndl_shade = body_shade;
+		ramp_u = body_ramp_u;
+
+		if (face_weight > 0.0) {
+			// URP-compatible face lightmap: one directional gradient in R, mirrored
+			// by light side. LIGHT is view-space; convert to world for head axes.
+			vec3 light_world = normalize((INV_VIEW_MATRIX * vec4(LIGHT, 0.0)).xyz);
+			vec2 light_xz = length(light_world.xz) > 0.0001 ? normalize(light_world.xz) : normalize(head_forward.xz);
+			// Rotate light around Y by face_yaw_offset (radians).
+			float cy = cos(face_yaw_offset);
+			float sy = sin(face_yaw_offset);
+			light_xz = vec2(cy * light_xz.x - sy * light_xz.y, sy * light_xz.x + cy * light_xz.y);
+
+			vec2 forward_xz = normalize(head_forward.xz);
+			vec2 right_xz = normalize(head_right.xz);
+
+			float dot_f = face_forward_sign * dot(forward_xz, light_xz);
+			float dot_r = clamp(face_side_sign * dot(right_xz, light_xz), -1.0, 1.0);
+			// Fade out just *past* 90° so a pure side light still fully lights the near half.
+			float front = smoothstep(-2.0 * face_soft, 0.0, dot_f);
+
+			// acos/PI*2 ∈ [0,2]. Remap so front ≈ 0 and side ≈ 1: lit when map > angle.
+			float dot_r_acos = (acos(dot_r) / PI) * 2.0;
+			face_angle = (dot_r < 0.0) ? (dot_r_acos - 1.0) : (1.0 - dot_r_acos);
+
+			vec2 base_face_uv = use_face_shadow ? v_uv : neck_projection.gb;
+			if (!use_face_shadow && v_neck_side < 0.0) {
+				base_face_uv.x = 2.0 * face_mirror_axis - base_face_uv.x;
+			}
+			vec2 face_uv = vec2(2.0 * face_mirror_axis - base_face_uv.x, base_face_uv.y);
+			vec2 sample_uv = (dot_r < 0.0) ? face_uv : base_face_uv;
+			face_map_value = texture(face_shadow_tex, sample_uv).r;
+			float edge_soft = face_soft;
+			if (use_face_light) {
+				// The jaw straddles the seam. Sample the same fixed contact
+				// pattern on both sides and fade it with the neck projection.
+				contact = texture(face_light_tex, base_face_uv).g * face_weight;
+				vec3 up = normalize(cross(head_forward, head_right));
+				vec2 sun = vec2(dot(light_world, head_right), dot(light_world, up));
+				if (relief) {
+					// Keep the jaw projection continuous and fade the direct response under cover.
+					float visible = 1.0 - head_shadow_coverage * head_shadow_strength;
+					elevation = smoothstep(0.16, 0.96, sun.y) * visible;
+					// Extend the existing under-chin contact toward the jawline, stopping
+					// below the mouth. Use the projected UV on the neck as well.
+					float chin = 1.0 - smoothstep(0.27, 0.32, base_face_uv.y);
+					float raised = texture(face_light_tex, base_face_uv - vec2(0.0, 0.046)).g;
+					contact = mix(contact, max(contact, raised * face_weight), chin * elevation);
+					contact *= 1.0 + 0.55 * elevation;
+					if (use_face_shadow && detail_mode == DETAIL_FACE) {
+						// The tip slides toward the key, the cast mark in the opposite
+						// direction. Both cross the centre continuously at frontal light.
+						vec2 peak = base_face_uv - vec2(0.007 * sun.x, 0.005 * elevation);
+						vec2 foot = base_face_uv + vec2(0.014 * sun.x, 0.010 * elevation);
+						nose_glint = texture(face_relief_tex, peak).g * (0.30 + 0.70 * visible);
+						nose_shadow = texture(face_relief_tex, foot).b * (0.25 + 0.68 * elevation) * visible * front;
+					}
+				}
+				if (use_face_shadow) {
+					// Project toward the sun in the tilted head frame. Hair does
+					// not mirror when the key crosses the centre of the face.
+					vec2 offset = sun * vec2(0.036, 0.051) + vec2(0.0, 0.005);
+					float coverage = texture(face_light_tex, base_face_uv + offset).r;
+					float forehead = smoothstep(0.55, 0.595, base_face_uv.y);
+					fringe = coverage * forehead * smoothstep(-0.18, 0.17, dot_f);
 				}
 			}
-			if (use_face_shadow && LIGHT_IS_DIRECTIONAL) {
-				// Project toward the sun in the tilted head frame. Hair does
-				// not mirror when the key crosses the centre of the face.
-				vec2 offset = sun * vec2(0.036, 0.051) + vec2(0.0, 0.005);
-				float coverage = texture(face_light_tex, base_face_uv + offset).r;
-				float forehead = smoothstep(0.55, 0.595, base_face_uv.y);
-				fringe = coverage * forehead * smoothstep(-0.18, 0.17, dot_f);
+			if (use_face_shadow && detail_mode == DETAIL_FACE) {
+				// R: artist threshold. G: blend back to the mesh bake at the jaw.
+				// Keep the original front/back fade independent of edge definition.
+				detail = texture(detail_tex, sample_uv).rgb;
+				float threshold = detail.r;
+				if (relief) {
+					threshold = texture(face_relief_tex, sample_uv).r;
+					// Let the far cheek turn away a little sooner under a high key.
+					// The baked jaw and the fully lit side keep their original cut.
+					face_angle += 0.055 * elevation * detail.g * smoothstep(0.05, 0.5, face_angle);
+				} else if (use_face_light) {
+					threshold = texture(face_light_tex, sample_uv).b;
+				}
+				face_map_value = mix(face_map_value, threshold, detail.g);
+				edge_soft *= mix(1.0, use_face_light ? 0.46 : 0.35, detail.g);
 			}
+
+			// Soft comparison against the face map. Cap the threshold so texels baked
+			// at 1 ("lit until the light is fully to the side") stay lit at 90°.
+			float face_cut = min(face_angle, 1.0 - edge_soft);
+			ndl_shade = smoothstep(-edge_soft, edge_soft, face_map_value - face_cut) * front;
+			ramp_u = clamp(1.0 - (face_angle - face_map_value) / max(ramp_shadow_width, 0.01), 0.0, 1.0);
+			ramp_u = min(ramp_u, mix(ramp_cast_position, 1.0, front));
+			// Outer band uses the map value as its "wrap" source so strength 0 still no-ops.
+			wrap_ndl = mix(body_wrap, face_map_value, face_weight);
+			ndl_shade = mix(body_shade, ndl_shade, face_weight);
+			ramp_u = mix(body_ramp_u, ramp_u, face_weight);
 		}
-		if (use_face_shadow && detail_mode == DETAIL_FACE) {
-			// R: artist threshold. G: blend back to the mesh bake at the jaw.
-			// Keep the original front/back fade independent of edge definition.
-			detail = texture(detail_tex, sample_uv).rgb;
-			float threshold = detail.r;
-			if (relief) {
-				threshold = texture(face_relief_tex, sample_uv).r;
-				// Let the far cheek turn away a little sooner under a high key.
-				// The baked jaw and the fully lit side keep their original cut.
-				face_angle += 0.055 * elevation * detail.g * smoothstep(0.05, 0.5, face_angle);
-			} else if (use_face_light) {
-				threshold = texture(face_light_tex, sample_uv).b;
+
+		// Merge the fringe into the cel band without doubling the far-cheek shade.
+		float shade = min(ndl_shade, cast_shade);
+		shade = min(shade, 1.0 - fringe * fringe_strength);
+		shade = min(shade, 1.0 - nose_shadow);
+		// The shadow map already covers (1 - neck_blend). Supply the missing
+		// face share once, retaining a little of the painted cheek in full shade.
+		float head_shadow = head_shadow_coverage * head_shadow_strength * face_weight;
+		if (head_shadow > 0.0) {
+			cast_shade = max(0.0, cast_shade - head_shadow);
+			shade = min(shade, cast_shade + 0.12 * head_shadow);
+		}
+		// Cast shadows sit at a fixed ramp position instead of the deep end.
+		ramp_u = min(ramp_u, mix(ramp_cast_position, 1.0, cast_shade));
+
+		// Metal matcap (view-space normal → sphere UV). Mask = this pixel's material ID.
+		float metal_mask = 0.0;
+		float metal_value = 0.0;
+		if (use_metal_matcap) {
+			metal_mask = (1.0 - step(0.5, abs(v_ramp_row - metal_material_id))) * metal_strength;
+			vec2 matcap_uv = vec2(NORMAL.x, -NORMAL.y) * 0.5 + 0.5;
+			metal_value = texture(metal_matcap_tex, matcap_uv).r;
+		}
+
+		vec3 shadow_rgb = shadow_color.rgb;
+		if (use_shadow_ramp) {
+			float row_v = (clamp(v_ramp_row, 0.0, ramp_row_count - 1.0) + 0.5) / ramp_row_count;
+			vec3 ramp_rgb = texture(shadow_ramp_tex, vec2(clamp(ramp_u, 0.002, 0.998), row_v)).rgb;
+			if (neck_blend > 0.0) {
+				vec3 face_ramp_rgb = texture(shadow_ramp_tex, vec2(clamp(ramp_u, 0.002, 0.998), 7.5 / ramp_row_count)).rgb;
+				ramp_rgb = mix(ramp_rgb, face_ramp_rgb, neck_blend);
 			}
-			face_map_value = mix(face_map_value, threshold, detail.g);
-			edge_soft *= mix(1.0, use_face_light ? 0.46 : 0.35, detail.g);
+			shadow_rgb = mix(shadow_color.rgb, ramp_rgb, ramp_strength);
 		}
 
-		// Soft comparison against the face map. Cap the threshold so texels baked
-		// at 1 ("lit until the light is fully to the side") stay lit at 90°.
-		float face_cut = min(face_angle, 1.0 - edge_soft);
-		ndl_shade = smoothstep(-edge_soft, edge_soft, face_map_value - face_cut) * front;
-		ramp_u = clamp(1.0 - (face_angle - face_map_value) / max(ramp_shadow_width, 0.01), 0.0, 1.0);
-		ramp_u = min(ramp_u, mix(ramp_cast_position, 1.0, front));
-		// Outer band uses the map value as its "wrap" source so strength 0 still no-ops.
-		wrap_ndl = mix(body_wrap, face_map_value, face_weight);
-		ndl_shade = mix(body_shade, ndl_shade, face_weight);
-		ramp_u = mix(body_ramp_u, ramp_u, face_weight);
-	}
-
-	// Merge the fringe into the cel band without doubling the far-cheek shade.
-	float shade = min(ndl_shade, cast_shade);
-	shade = min(shade, 1.0 - fringe * fringe_strength);
-	shade = min(shade, 1.0 - nose_shadow);
-	// The shadow map already covers (1 - neck_blend). Supply the missing
-	// face share once, retaining a little of the painted cheek in full shade.
-	float head_shadow = LIGHT_IS_DIRECTIONAL ? head_shadow_coverage * head_shadow_strength * face_weight : 0.0;
-	if (head_shadow > 0.0) {
-		cast_shade = max(0.0, cast_shade - head_shadow);
-		shade = min(shade, cast_shade + 0.12 * head_shadow);
-	}
-	// Cast shadows sit at a fixed ramp position instead of the deep end.
-	ramp_u = min(ramp_u, mix(ramp_cast_position, 1.0, cast_shade));
-
-	// Metal matcap (view-space normal → sphere UV). Mask = this pixel's material ID.
-	float metal_mask = 0.0;
-	float metal_value = 0.0;
-	if (use_metal_matcap) {
-		metal_mask = (1.0 - step(0.5, abs(v_ramp_row - metal_material_id))) * metal_strength;
-		vec2 matcap_uv = vec2(NORMAL.x, -NORMAL.y) * 0.5 + 0.5;
-		metal_value = texture(metal_matcap_tex, matcap_uv).r;
-	}
-
-	vec3 shadow_rgb = shadow_color.rgb;
-	if (use_shadow_ramp) {
-		float row_v = (clamp(v_ramp_row, 0.0, ramp_row_count - 1.0) + 0.5) / ramp_row_count;
-		vec3 ramp_rgb = texture(shadow_ramp_tex, vec2(clamp(ramp_u, 0.002, 0.998), row_v)).rgb;
-		if (neck_blend > 0.0) {
-			vec3 face_ramp_rgb = texture(shadow_ramp_tex, vec2(clamp(ramp_u, 0.002, 0.998), 7.5 / ramp_row_count)).rgb;
-			ramp_rgb = mix(ramp_rgb, face_ramp_rgb, neck_blend);
-		}
-		shadow_rgb = mix(shadow_color.rgb, ramp_rgb, ramp_strength);
-	}
-
-	if (use_face_light) {
-		// Warm the shadow across the cheek and the adjoining neck band.
-		shadow_rgb *= mix(vec3(1.0), vec3(1.07, 0.985, 0.955), face_weight);
-	}
-
-	if (use_hair_light && abs(v_ramp_row - 1.0) < 0.5) {
-		shadow_rgb *= mix(vec3(1.06, 0.94, 1.16), vec3(1.30, 1.04, 1.14), v_hair.g);
-	}
-
-	// Ordered dither only across the terminator (peaks at shade = 0.5).
-	// Strength 0 is a no-op so old presets stay identical.
-	float dither_band = 4.0 * shade * (1.0 - shade);
-	float dither = (bayer4(v_fragcoord * dither_scale) - 0.5) * dither_strength * dither_band;
-	shade = clamp(shade + dither, 0.0, 1.0);
-	float sun_mask = 0.0;
-	if (use_scene_lighting && LIGHT_IS_DIRECTIONAL && sun_rim_strength > 0.0 && !skin_or_face(v_ramp_row)) {
-		sun_mask = sun_edge(NORMAL, VIEW, LIGHT) * cast_shade;
-	}
-
-	vec3 half_dir = normalize(VIEW + LIGHT);
-	float nh = clamp(dot(NORMAL, half_dir), 0.0, 1.0);
-	float metal_lobe = metal_mask > 0.0 ? pow(nh, metal_shininess) : 0.0;
-	vec3 finish = finish_weights(v_ramp_row, detail);
-	vec3 reflection = vec3(0.0);
-	if (surface_finish != 0) {
-		reflection = finish_reflections(finish, nh, dot(v_binormal, half_dir),
-			shade, metal_value, detail.g, v_outfit_ao, metal_lobe);
-		reflection.r *= metal_mask;
-	}
-
-	if (debug_view != 0) {
-		vec3 signal = vec3(0.0);
-		if (debug_view == 1) {
-			signal = vec3(signed_ndl * 0.5 + 0.5);
-		} else if (debug_view == 2) {
-			signal = vec3(wrap_ndl);
-		} else if (debug_view == 3) {
-			signal = vec3(shade);
-		} else if (debug_view == 4) {
-			signal = vec3(cast_shade);
-		} else if (debug_view == 5) {
-			signal = vec3(face_map_value);
-		} else if (debug_view == 6) {
-			signal = vec3(face_angle);
-		} else if (debug_view == 7) {
-			signal = slot_debug_color(debug_slot_id);
-		} else if (debug_view == 8) {
-			signal = vec3(ramp_u);
-		} else if (debug_view == 9) {
-			signal = shadow_rgb;
-		} else if (debug_view == 10) {
-			signal = slot_debug_color(v_ramp_row);
-		} else if (debug_view == 11) {
-			signal = vec3(metal_mask * metal_value, metal_mask * 0.25, 0.0);
-		} else if (debug_view == 12) {
-			signal = vec3(neck_blend);
-		} else if (debug_view == 13) {
-			signal = detail;
-		} else if (debug_view == 14 && use_scene_lighting) {
-			signal = v_ambient;
-		} else if (debug_view == 15) {
-			signal = vec3(sun_mask);
-		} else if (debug_view == 16) {
-			float lid = use_face_light && detail_mode == DETAIL_IRIS ? upper_lid(detail.b) : 0.0;
-			signal = vec3(fringe, contact, lid);
-		} else if (debug_view == 17) {
-			signal = v_hair.rgb;
-		} else if (debug_view == 18) {
-			signal = vec3(v_outfit_ao);
-		} else if (debug_view == 20) {
-			signal = finish;
-		} else if (debug_view == 21) {
-			signal = reflection;
-		} else if (debug_view == 22) {
-			signal = vec3(head_shadow);
-		} else if (debug_view == 23) {
-			signal = vec3(nose_shadow, nose_glint, elevation * face_weight);
-		} else if (debug_view == 24) {
-			signal = vec3(max(cloth_bias, 0.0), max(-cloth_bias, 0.0), 0.0);
-		}
-		DIFFUSE_LIGHT = signal;
-		SPECULAR_LIGHT = vec3(0.0);
-	} else {
-		// Second NdotL cut inset into the shadow: a narrow tinted stripe at the
-		// terminator. Strength 0 leaves main_term alone (today's single band).
-		// Outer band stays two-sided around the offset threshold (not one-sided).
-		float outer_soft = max(outer_shadow_smoothness, 0.001);
-		float outer_threshold = body_threshold - outer_shadow_offset;
-		float shade_outer = smoothstep(outer_threshold - outer_soft, outer_threshold + outer_soft, wrap_ndl);
-		shade_outer = min(shade_outer, cast_shade);
-
-		vec3 main_term = mix(shadow_rgb, mix(lit_color.rgb, vec3(1.0), neck_blend), shade);
-		float outer_band = (1.0 - shade) * shade_outer;
-		vec3 lit_term = mix(main_term, outer_shadow_color.rgb, outer_band * outer_shadow_strength);
 		if (use_face_light) {
-			lit_term *= vec3(1.0) - vec3(0.17, 0.30, 0.26) * contact;
+			// Warm the shadow across the cheek and the adjoining neck band.
+			shadow_rgb *= mix(vec3(1.0), vec3(1.07, 0.985, 0.955), face_weight);
 		}
-		// Ease the brighter face ramp toward the covered skin below the collar.
-		lit_term *= vec3(1.0) - head_shadow * vec3(0.09, 0.12, 0.08);
-		if (metal_mask > 0.0) {
-			vec3 metal_tint = mix(metal_dark_color.rgb, metal_light_color.rgb * metal_light_boost, metal_value);
-			if (detail_mode == DETAIL_SURFACE) {
-				// Satin trim keeps more of its painted base than polished fittings.
-				float band = smoothstep(0.64, 0.83, metal_value);
-				metal_tint = mix(vec3(1.0), metal_tint, 0.48 + 0.29 * detail.g);
-				metal_tint += vec3(0.38, 0.32, 0.24) * band * detail.g;
+
+		if (use_hair_light && abs(v_ramp_row - 1.0) < 0.5) {
+			shadow_rgb *= mix(vec3(1.06, 0.94, 1.16), vec3(1.30, 1.04, 1.14), v_hair.g);
+		}
+
+		// Ordered dither only across the terminator (peaks at shade = 0.5).
+		// Strength 0 is a no-op so old presets stay identical.
+		float dither_band = 4.0 * shade * (1.0 - shade);
+		float dither = (bayer4(v_fragcoord * dither_scale) - 0.5) * dither_strength * dither_band;
+		shade = clamp(shade + dither, 0.0, 1.0);
+		float sun_mask = 0.0;
+		if (use_scene_lighting && sun_rim_strength > 0.0 && !skin_or_face(v_ramp_row)) {
+			sun_mask = sun_edge(NORMAL, VIEW, LIGHT) * cast_shade;
+		}
+
+		vec3 half_dir = normalize(VIEW + LIGHT);
+		float nh = clamp(dot(NORMAL, half_dir), 0.0, 1.0);
+		float metal_lobe = metal_mask > 0.0 ? pow(nh, metal_shininess) : 0.0;
+		vec3 finish = finish_weights(v_ramp_row, detail);
+		bool refined_hair = refined_reflections && use_hair_light && use_hair_highlight
+			&& abs(v_ramp_row - 1.0) < 0.5;
+		float hair_stroke = refined_hair ? detail.b : detail.r;
+		float polished = 0.0;
+		vec2 gold_bands = vec2(0.0);
+		vec3 reflection = vec3(0.0);
+		if (surface_finish != 0) {
+			reflection = finish_reflections(finish, nh, dot(v_binormal, half_dir),
+				shade, metal_value, detail.g, v_outfit_ao, metal_lobe);
+			reflection.r *= metal_mask;
+			if (refined_reflections && surface_finish == FINISH_ACCESSORY && metal_mask > 0.0) {
+				// Lift the low facets on the loops. The broad band follows the view,
+				// while the much smaller sun glint stays on the most reflective facets.
+				polished = smoothstep(0.64, 0.96, detail.g) * finish.r;
+				float band = smoothstep(0.34, 0.82, nh) * (0.52 + 0.48 * smoothstep(0.22, 0.76, metal_value));
+				float flash = smoothstep(0.52, 0.95, metal_lobe);
+				gold_bands = vec2(band, flash) * shade * (1.0 - 0.82 * v_outfit_ao) * metal_mask;
+				reflection.r = mix(reflection.r, dot(gold_bands, vec2(0.26, 0.62)), polished);
 			}
-			// A richer reflected shadow separates polished trim from flat yellow paint.
-			float contrast = (1.0 - smoothstep(0.12, 0.55, metal_value)) * detail.g * finish.r;
-			metal_tint *= vec3(1.0) - contrast * vec3(0.23, 0.39, 0.48);
-			lit_term *= mix(vec3(1.0), metal_tint, metal_mask);
 		}
-		if (use_scene_lighting) {
-			// In shadow the scene supplies most of the tint. Keep the lit band close to the key.
-			float fill = LIGHT_IS_DIRECTIONAL ? fill_strength * mix(1.0, 0.14, shade) : 0.0;
-			bool skin = skin_or_face(v_ramp_row);
-			float peak = max(max(LIGHT_COLOR.r, LIGHT_COLOR.g), LIGHT_COLOR.b);
-			vec3 tint = v_ambient / max(max(v_ambient.r, v_ambient.g), max(v_ambient.b, 0.001));
-			vec3 indirect = mix(vec3(1.0), tint, skin ? 0.36 : 0.62) * peak;
-			vec3 key = mix(LIGHT_COLOR, indirect, fill * 0.64);
-			float bounce = fill * (skin ? 0.55 : 1.0);
-			vec3 direct = lit_term * key * light_intensity * (1.0 - 0.18 * bounce);
-			vec3 floor_term = v_ambient * ambient_max_blend * (1.0 - 0.9 * bounce);
-			DIFFUSE_LIGHT += max(direct - floor_term, vec3(0.0));
+
+		if (debug_view != 0) {
+			vec3 signal = vec3(0.0);
+			if (debug_view == 1) {
+				signal = vec3(signed_ndl * 0.5 + 0.5);
+			} else if (debug_view == 2) {
+				signal = vec3(wrap_ndl);
+			} else if (debug_view == 3) {
+				signal = vec3(shade);
+			} else if (debug_view == 4) {
+				signal = vec3(cast_shade);
+			} else if (debug_view == 5) {
+				signal = vec3(face_map_value);
+			} else if (debug_view == 6) {
+				signal = vec3(face_angle);
+			} else if (debug_view == 7) {
+				signal = slot_debug_color(debug_slot_id);
+			} else if (debug_view == 8) {
+				signal = vec3(ramp_u);
+			} else if (debug_view == 9) {
+				signal = shadow_rgb;
+			} else if (debug_view == 10) {
+				signal = slot_debug_color(v_ramp_row);
+			} else if (debug_view == 11) {
+				signal = vec3(metal_mask * metal_value, metal_mask * 0.25, 0.0);
+			} else if (debug_view == 12) {
+				signal = vec3(neck_blend);
+			} else if (debug_view == 13) {
+				signal = detail;
+			} else if (debug_view == 14 && use_scene_lighting) {
+				signal = v_ambient;
+			} else if (debug_view == 15) {
+				signal = vec3(sun_mask);
+			} else if (debug_view == 16) {
+				float lid = use_face_light && detail_mode == DETAIL_IRIS ? upper_lid(detail.b) : 0.0;
+				signal = vec3(fringe, contact, lid);
+			} else if (debug_view == 17) {
+				signal = v_hair.rgb;
+			} else if (debug_view == 18) {
+				signal = vec3(v_outfit_ao);
+			} else if (debug_view == 20) {
+				signal = finish;
+			} else if (debug_view == 21) {
+				signal = reflection;
+			} else if (debug_view == 22) {
+				signal = vec3(head_shadow);
+			} else if (debug_view == 23) {
+				signal = vec3(nose_shadow, nose_glint, elevation * face_weight);
+			} else if (debug_view == 24) {
+				signal = vec3(max(cloth_bias, 0.0), max(-cloth_bias, 0.0), 0.0);
+			} else if (debug_view == 25) {
+				signal = vec3(refined_hair ? hair_stroke : 0.0, polished * gold_bands);
+			}
+			DIFFUSE_LIGHT = signal;
+			SPECULAR_LIGHT = vec3(0.0);
 		} else {
-			vec3 direct = lit_term * LIGHT_COLOR * light_intensity;
-			vec3 ambient_term = ambient_color.rgb * ambient_strength;
-			DIFFUSE_LIGHT += max(direct - ambient_term * ambient_max_blend, vec3(0.0));
-		}
+			// Second NdotL cut inset into the shadow: a narrow tinted stripe at the
+			// terminator. Strength 0 leaves main_term alone (today's single band).
+			// Outer band stays two-sided around the offset threshold (not one-sided).
+			float outer_soft = max(outer_shadow_smoothness, 0.001);
+			float outer_threshold = body_threshold - outer_shadow_offset;
+			float shade_outer = smoothstep(outer_threshold - outer_soft, outer_threshold + outer_soft, wrap_ndl);
+			shade_outer = min(shade_outer, cast_shade);
 
-		float spec = 0.0;
-		float strand_sheen = 0.0;
-
-		if (use_anisotropic_specular) {
-			// Strand direction: prefer BINORMAL (UV.v flow on most hair cards).
-			vec3 strand = normalize(mix(v_tangent, v_binormal, hair_flow_blend));
-
-			vec3 t1 = normalize(strand + NORMAL * hair_spec_shift);
-			float t1h = clamp(dot(t1, half_dir), -1.0, 1.0);
-			float sin1 = sqrt(max(1.0 - t1h * t1h, 0.0));
-			float primary = pow(sin1, specular_size);
-
-			vec3 t2 = normalize(strand + NORMAL * hair_spec_secondary_shift);
-			float t2h = clamp(dot(t2, half_dir), -1.0, 1.0);
-			float sin2 = sqrt(max(1.0 - t2h * t2h, 0.0));
-			float secondary = pow(sin2, hair_spec_secondary_size) * hair_spec_secondary;
-			strand_sheen = secondary;
-
-			// Soft anime bands — avoid hardstep which reintroduces plastic edges.
-			float spec_soft = max(specular_smoothness, 0.001);
-			float band = smoothstep(0.35 - spec_soft, 0.35 + spec_soft, primary + secondary);
-			spec = band * shade;
-		} else {
-			float spec_raw = pow(nh, specular_size);
-			spec = smoothstep(0.5 - specular_smoothness, 0.5 + specular_smoothness, spec_raw) * shade;
-		}
-
-		// Painted streak replaces (or mixes with) Kajiya-Kay when a mask is bound.
-		if (use_hair_highlight) {
-			bool layered = use_hair_light && abs(v_ramp_row - 1.0) < 0.5;
-			float spec_mask = layered ? v_hair.a : texture(hair_highlight_tex, v_uv).r;
-			float hl_fresnel = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), hair_highlight_fresnel);
-			float mask_spec = spec_mask * shade * (1.0 - hl_fresnel);
-			if (detail_mode == DETAIL_SURFACE) {
-				// The UV strokes stay on their locks. Their intensity follows the
-				// half-vector, with a weak reflected band on the shadow side.
-				float facing = smoothstep(0.12, 0.94, dot(NORMAL, half_dir));
-				float streak = detail.r * mix(0.18, 1.0, shade) * mix(0.35, 1.3, facing);
-				mask_spec = 0.72 * mask_spec + streak * (1.0 - hl_fresnel);
+			vec3 main_term = mix(shadow_rgb, mix(lit_color.rgb, vec3(1.0), neck_blend), shade);
+			float outer_band = (1.0 - shade) * shade_outer;
+			vec3 lit_term = mix(main_term, outer_shadow_color.rgb, outer_band * outer_shadow_strength);
+			if (use_face_light) {
+				lit_term *= vec3(1.0) - vec3(0.17, 0.30, 0.26) * contact;
 			}
-			if (layered) {
-				// Keep the painted breaks sharp. A softer lobe moves with the
-				// half-vector and the strands, even when mask blend is 100%.
-				float facing = smoothstep(0.10, 0.93, dot(NORMAL, half_dir));
-				float exposed = (1.0 - v_hair.r) * (1.0 - hl_fresnel);
-				float crown = smoothstep(0.08, 0.96, v_hair.b);
-				float glint = mix(0.26, 1.0, shade) * mix(0.38, 1.0, facing);
-				float sheen = crown * (0.24 + 0.82 * strand_sheen) + 0.24 * strand_sheen;
-				float strokes = detail.r * 1.05 + spec_mask * 0.48;
-				float intensity = hair_sheen_strength * exposed * glint;
-				mask_spec *= 1.0 - 0.75 * v_hair.r;
-				// Keep a violet reflected edge on the shadowed side of each lock.
-				vec3 hair_reflection = mix(vec3(0.41, 0.24, 1.0), vec3(0.75, 0.63, 1.0), shade);
-				SPECULAR_LIGHT += hair_reflection * (sheen + strokes) * intensity
-					* specular_strength * hair_highlight_blend * LIGHT_COLOR;
+			// Ease the brighter face ramp toward the covered skin below the collar.
+			lit_term *= vec3(1.0) - head_shadow * vec3(0.09, 0.12, 0.08);
+			if (metal_mask > 0.0) {
+				vec3 metal_tint = mix(metal_dark_color.rgb, metal_light_color.rgb * metal_light_boost, metal_value);
+				if (detail_mode == DETAIL_SURFACE) {
+					// Satin trim keeps more of its painted base than polished fittings.
+					float band = smoothstep(0.64, 0.83, metal_value);
+					metal_tint = mix(vec3(1.0), metal_tint, 0.48 + 0.29 * detail.g);
+					metal_tint += vec3(0.38, 0.32, 0.24) * band * detail.g;
+				}
+				// A richer reflected shadow separates polished trim from flat yellow paint.
+				float contrast = (1.0 - smoothstep(0.12, 0.55, metal_value)) * detail.g * finish.r;
+				metal_tint *= vec3(1.0) - contrast * vec3(0.23, 0.39, 0.48);
+				metal_tint = mix(metal_tint, vec3(0.98, 0.86, 0.70)
+					+ vec3(0.48, 0.42, 0.30) * metal_value, polished * 0.86);
+				lit_term *= mix(vec3(1.0), metal_tint, metal_mask);
 			}
-			spec = mix(spec, mask_spec, hair_highlight_blend);
-		}
-
-		if (detail_mode == DETAIL_FACE && use_face_shadow) {
-			// Avoid flipping the nose facet across the bridge at frontal light.
-			spec = relief ? nose_glint * mix(4.2, 1.85, shade)
-				: detail.b * smoothstep(0.05, 0.35, face_angle) * shade * 2.5;
-		}
-		if (detail_mode == DETAIL_SURFACE && metal_mask > 0.0) {
-			spec *= 1.0 - metal_mask;
-		}
-		if (surface_finish == FINISH_FABRIC) {
-			// Replace the generic white spot. Tint the satin lobe with the local
-			// dye and keep the broad matte response close to diffuse colour.
-			spec *= 1.0 - (finish.g + finish.b);
-			vec3 dye = sqrt(max(ALBEDO, vec3(0.0)));
-			vec3 satin = mix(dye, vec3(0.96, 0.85, 1.0), 0.38);
-			SPECULAR_LIGHT += (satin * reflection.g * 3.4 + dye * reflection.b * 0.32)
-				* specular_strength * LIGHT_COLOR;
-		}
-		SPECULAR_LIGHT += specular_color.rgb * spec * specular_strength * LIGHT_COLOR;
-
-		if (metal_mask > 0.0) {
-			float metal_spec = smoothstep(0.45, 0.55, metal_lobe) * shade;
-			if (detail_mode == DETAIL_SURFACE) {
-				metal_spec *= mix(0.08, 0.38, detail.g);
+			if (use_scene_lighting) {
+				// In shadow the scene supplies most of the tint. Keep the lit band close to the key.
+				float fill = fill_strength * mix(1.0, 0.14, shade);
+				bool skin = skin_or_face(v_ramp_row);
+				float peak = max(max(LIGHT_COLOR.r, LIGHT_COLOR.g), LIGHT_COLOR.b);
+				vec3 tint = v_ambient / max(max(v_ambient.r, v_ambient.g), max(v_ambient.b, 0.001));
+				vec3 indirect = mix(vec3(1.0), tint, skin ? 0.36 : 0.62) * peak;
+				vec3 key = mix(LIGHT_COLOR, indirect, fill * 0.64);
+				float bounce = fill * (skin ? 0.55 : 1.0);
+				vec3 direct = lit_term * key * light_intensity * (1.0 - 0.18 * bounce);
+				vec3 floor_term = v_ambient * ambient_max_blend * (1.0 - 0.9 * bounce);
+				DIFFUSE_LIGHT += max(direct - floor_term, vec3(0.0));
+			} else {
+				vec3 direct = lit_term * LIGHT_COLOR * light_intensity;
+				vec3 ambient_term = v_ambient;
+				DIFFUSE_LIGHT += max(direct - ambient_term * ambient_max_blend, vec3(0.0));
 			}
-			vec3 highlight = metal_specular_color.rgb * metal_spec * metal_mask * (1.0 - finish.r);
-			highlight += metal_specular_color.rgb * vec3(1.0, 0.78, 0.44) * reflection.r;
-			SPECULAR_LIGHT += highlight * metal_specular_strength * LIGHT_COLOR;
-		}
 
-		float fresnel = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), rim_power);
-		// Additive rim fights hair-mask Fresnel suppress — gate it when the mask drives spec.
-		float rim_gate = 1.0 - (use_hair_highlight ? hair_highlight_blend : 0.0);
-		SPECULAR_LIGHT += rim_color.rgb * fresnel * rim_strength * shade * LIGHT_COLOR * rim_gate;
-		if (sun_mask > 0.0) {
-			SPECULAR_LIGHT += mix(rim_color.rgb, vec3(1.0), 0.45) * LIGHT_COLOR * sun_mask * sun_rim_strength;
+			float spec = 0.0;
+			float strand_sheen = 0.0;
+
+			if (use_anisotropic_specular) {
+				// Strand direction: prefer BINORMAL (UV.v flow on most hair cards).
+				vec3 strand = normalize(mix(v_tangent, v_binormal, hair_flow_blend));
+
+				vec3 t1 = normalize(strand + NORMAL * hair_spec_shift);
+				float t1h = clamp(dot(t1, half_dir), -1.0, 1.0);
+				float sin1 = sqrt(max(1.0 - t1h * t1h, 0.0));
+				float primary = pow(sin1, specular_size);
+
+				vec3 t2 = normalize(strand + NORMAL * hair_spec_secondary_shift);
+				float t2h = clamp(dot(t2, half_dir), -1.0, 1.0);
+				float sin2 = sqrt(max(1.0 - t2h * t2h, 0.0));
+				float secondary = pow(sin2, hair_spec_secondary_size) * hair_spec_secondary;
+				strand_sheen = secondary;
+
+				// Soft anime bands — avoid hardstep which reintroduces plastic edges.
+				float spec_soft = max(specular_smoothness, 0.001);
+				float band = smoothstep(0.35 - spec_soft, 0.35 + spec_soft, primary + secondary);
+				spec = band * shade;
+			} else {
+				float spec_raw = pow(nh, specular_size);
+				spec = smoothstep(0.5 - specular_smoothness, 0.5 + specular_smoothness, spec_raw) * shade;
+			}
+
+			// Painted streak replaces (or mixes with) Kajiya-Kay when a mask is bound.
+			if (use_hair_highlight) {
+				bool layered = use_hair_light && abs(v_ramp_row - 1.0) < 0.5;
+				float spec_mask = layered ? v_hair.a : texture(hair_highlight_tex, v_uv).r;
+				float hl_fresnel = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), hair_highlight_fresnel);
+				float mask_spec = spec_mask * shade * (1.0 - hl_fresnel);
+				if (detail_mode == DETAIL_SURFACE) {
+					// The UV strokes stay on their locks. Their intensity follows the
+					// half-vector, with a weak reflected band on the shadow side.
+					float facing = smoothstep(0.12, 0.94, dot(NORMAL, half_dir));
+					float streak = hair_stroke * mix(0.18, 1.0, shade) * mix(0.35, 1.3, facing);
+					mask_spec = 0.72 * mask_spec + streak * (1.0 - hl_fresnel);
+				}
+				if (layered) {
+					// Keep the painted breaks sharp. A softer lobe moves with the
+					// half-vector and the strands, even when mask blend is 100%.
+					float facing = smoothstep(0.10, 0.93, dot(NORMAL, half_dir));
+					float exposed = (1.0 - v_hair.r) * (1.0 - hl_fresnel);
+					float crown = smoothstep(0.08, 0.96, v_hair.b);
+					float glint = mix(0.26, 1.0, shade) * mix(0.38, 1.0, facing);
+					float sheen = crown * (0.24 + 0.82 * strand_sheen) + 0.24 * strand_sheen;
+					float strokes = hair_stroke * 1.05 + spec_mask * 0.48;
+					if (refined_hair) {
+						// Concentrate the moving lobe around the drawn shapes. Leave
+						// the braid outside the crown band on its existing response.
+						sheen *= mix(1.0, 0.24 + 0.95 * hair_stroke, smoothstep(0.0, 0.34, crown));
+						strokes += hair_stroke * (0.58 + 2.1 * strand_sheen);
+					}
+					float intensity = hair_sheen_strength * exposed * glint;
+					mask_spec *= 1.0 - 0.75 * v_hair.r;
+					// Keep a violet reflected edge on the shadowed side of each lock.
+					vec3 hair_reflection = mix(vec3(0.41, 0.24, 1.0), vec3(0.75, 0.63, 1.0), shade);
+					SPECULAR_LIGHT += hair_reflection * (sheen + strokes) * intensity
+						* specular_strength * hair_highlight_blend * LIGHT_COLOR;
+				}
+				spec = mix(spec, mask_spec, hair_highlight_blend);
+			}
+
+			if (detail_mode == DETAIL_FACE && use_face_shadow) {
+				// Avoid flipping the nose facet across the bridge at frontal light.
+				spec = relief ? nose_glint * mix(4.2, 1.85, shade)
+					: detail.b * smoothstep(0.05, 0.35, face_angle) * shade * 2.5;
+			}
+			if (detail_mode == DETAIL_SURFACE && metal_mask > 0.0) {
+				spec *= 1.0 - metal_mask;
+			}
+			if (surface_finish == FINISH_FABRIC) {
+				// Replace the generic white spot. Tint the satin lobe with the local
+				// dye and keep the broad matte response close to diffuse colour.
+				spec *= 1.0 - (finish.g + finish.b);
+				vec3 dye = sqrt(max(ALBEDO, vec3(0.0)));
+				vec3 satin = mix(dye, vec3(0.96, 0.85, 1.0), 0.38);
+				SPECULAR_LIGHT += (satin * reflection.g * 3.4 + dye * reflection.b * 0.32)
+					* specular_strength * LIGHT_COLOR;
+			}
+			SPECULAR_LIGHT += specular_color.rgb * spec * specular_strength * LIGHT_COLOR;
+
+			if (metal_mask > 0.0) {
+				float metal_spec = smoothstep(0.45, 0.55, metal_lobe) * shade;
+				if (detail_mode == DETAIL_SURFACE) {
+					metal_spec *= mix(0.08, 0.38, detail.g);
+				}
+				vec3 highlight = metal_specular_color.rgb * metal_spec * metal_mask * (1.0 - finish.r);
+				highlight += metal_specular_color.rgb * vec3(1.0, 0.78, 0.44) * reflection.r;
+				SPECULAR_LIGHT += highlight * metal_specular_strength * LIGHT_COLOR;
+			}
+
+			float fresnel = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), rim_power);
+			// Additive rim fights hair-mask Fresnel suppress — gate it when the mask drives spec.
+			float rim_gate = 1.0 - (use_hair_highlight ? hair_highlight_blend : 0.0);
+			SPECULAR_LIGHT += rim_color.rgb * fresnel * rim_strength * shade * LIGHT_COLOR * rim_gate;
+			if (sun_mask > 0.0) {
+				SPECULAR_LIGHT += mix(rim_color.rgb, vec3(1.0), 0.45) * LIGHT_COLOR * sun_mask * sun_rim_strength;
+			}
 		}
-	}
-	if (v_mask_pass > 0.5) {
-		SPECULAR_LIGHT = vec3(0.0);
+		if (v_mask_pass > 0.5) {
+			SPECULAR_LIGHT = vec3(0.0);
+		}
 	}
 }

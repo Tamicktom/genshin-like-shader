@@ -72,6 +72,7 @@ EnableOutline = false
 [sub_resource type="Resource" id="slot_hair_acc"]
 script = ExtResource("2_slot")
 SlotName = "HairAccessory"
+RefinedReflections = true
 Finish = 2
 LineWeight = 0.65
 Detail = 3
@@ -85,6 +86,7 @@ MaterialIdTex = ExtResource("21_id_hair")
 [sub_resource type="Resource" id="slot_metal"]
 script = ExtResource("2_slot")
 SlotName = "Metal"
+RefinedReflections = true
 Finish = 2
 LineWeight = 0.7
 OutfitAoTex = ExtResource("ao_metal")
@@ -109,6 +111,7 @@ IncludeInOutlineMask = false
 [sub_resource type="Resource" id="slot_hair"]
 script = ExtResource("2_slot")
 SlotName = "Hair"
+RefinedReflections = true
 LineWeight = 1.08
 HairLightTex = ExtResource("hair_light")
 Detail = 3

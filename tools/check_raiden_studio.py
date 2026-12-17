@@ -4,7 +4,7 @@
 Run raiden_studio.tscn with -- --lookdev
 --lookdev-variants=ramp,p0,p1,p2,p31,p32,p33,p34,p34_nocomp,dbg_finish,nosilk,p33_nocomp,dbg_hull,dbg_lines,nofill,nosunrim,sunset,sunset_p1,sunset_p2,nocomp,nometal,rampid,dbg_slot,metalmask,nofringe,dbg_face_light,nosheen,dbg_hair_light
 and --lookdev-framings=raiden_studio_braid --lookdev-variants=ramp,nohairao,dbg_hair_light
-and --lookdev-framings=raiden_studio_obi --lookdev-variants=ramp,p32,p33,p34,sunset,sunset_p32,sunset_p33,sunset_p34,dbg_outfit_ao,dbg_finish,dbg_specular
+and --lookdev-framings=raiden_studio_obi --lookdev-variants=ramp,p32,p33,p34,p35,sunset,sunset_p32,sunset_p33,sunset_p34,sunset_p35,dbg_outfit_ao,dbg_finish,dbg_specular
 and --lookdev-framings=raiden_studio_obi_side,raiden_studio_obi_backlight --lookdev-variants=dbg_specular
 and --lookdev-framings=raiden_studio_palm --lookdev-variants=dbg_finish
 before this test. Boxes are interior samples of the fixed studio cameras.
@@ -279,7 +279,9 @@ def check_surface_finish():
 		"gold and silk respond to camera angle": side[0] > 1.2 * front[0] and side[1] > 1.15 * front[1],
 	}
 	box = (485, 149, 811, 510)
-	for old, new in [("obi_p34", "obi_ramp"), ("obi_sunset_p34", "obi_sunset")]:
+	# P3.5 introduced strong dark facets. P3.9 deliberately lifts those lows
+	# and has its own comparison against P3.8 in check_reflections.py.
+	for old, new in [("obi_p34", "obi_p35"), ("obi_sunset_p34", "obi_sunset_p35")]:
 		before, after = load(old), load(new)
 		samples = zip(*(im.crop(box).get_flattened_data() for im in (before, after, obi)))
 		gold = [(a, b) for a, b, m in samples if m[0] > 233]

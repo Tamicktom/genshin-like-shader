@@ -136,7 +136,7 @@ def face_relief():
 
 
 def head():
-	hair, gold, eye = channel(), channel(), channel()
+	hair, gold = channel(), channel()
 	# Broken strokes follow the parting and the different UV directions
 	# of the fringe, side locks and crown. Leave the gaps between locks.
 	draw = ImageDraw.Draw(hair)
@@ -170,7 +170,39 @@ def head():
 	draw.rectangle((716, 136, 876, 299), 232)
 	draw.rectangle((910, 205, 1023, 325), 209)
 	draw.rectangle((832, 472, 1023, 562), 122)
-	# B = eye finish. A dark upper lid, neutral centre, luminous lower
+	# B shares disjoint hair and iris islands. Keep the P1 strokes in R
+	# for older looks. Group the new fringe into wide planes separated by
+	# narrow, tapered catches. The centre part interrupts the main band.
+	locks = channel()
+	draw = ImageDraw.Draw(locks)
+	for value, vertices in [
+		(112, [(348, 214), (354, 224), (354, 212)]),
+		(174, [(359, 211), (362, 221), (371, 218), (382, 214), (386, 208),
+			   (381, 211), (377, 209), (374, 212), (366, 209), (362, 205)]),
+		(116, [(387, 203), (390, 214), (392, 212), (390, 205)]),
+		(210, [(401, 198), (406, 212), (407, 205), (415, 207), (421, 203),
+			   (431, 204), (437, 201), (441, 195), (432, 197), (429, 193),
+			   (426, 198), (414, 197), (411, 201)]),
+		(132, [(445, 193), (448, 206), (449, 200), (448, 194)]),
+		(104, [(459, 192), (464, 200), (464, 195), (477, 188), (468, 190)]),
+		(93, [(465, 201), (469, 196), (467, 201)]),
+		(135, [(828, 946), (833, 959), (843, 963), (838, 953)]),
+		(180, [(837, 969), (835, 981), (840, 995), (846, 998), (843, 985),
+			   (849, 979), (842, 977)]),
+		(106, [(842, 1005), (852, 1012), (850, 1006)]),
+		(122, [(584, 978), (591, 970), (596, 976), (584, 985)]),
+		(112, [(564, 833), (584, 812), (590, 813), (575, 827)]),
+		(174, [(601, 819), (622, 792), (643, 788), (658, 784), (640, 798),
+			   (623, 801), (614, 813)]),
+		(104, [(665, 786), (674, 776), (681, 777)]),
+		(145, [(699, 777), (739, 780), (763, 798), (735, 787), (705, 785)]),
+		(94, [(779, 799), (799, 816), (777, 806)]),
+	]:
+		draw.polygon(vertices, value)
+	# Leave a hairline of base colour through the broadest lock.
+	draw.line([(417, 197), (420, 207)], 32, width=1)
+	eye = locks.filter(ImageFilter.GaussianBlur(0.65))
+	# Eye finish. A dark upper lid, neutral centre, luminous lower
 	# crescent, isolated catchlights. Pupil is a separate island.
 	draw = ImageDraw.Draw(eye)
 	draw.rectangle((844, 0, 1023, 239), 128)

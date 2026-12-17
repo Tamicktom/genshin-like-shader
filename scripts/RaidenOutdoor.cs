@@ -17,8 +17,9 @@ public partial class RaidenOutdoor : RaidenStudio
 	private Godot.Environment _environment;
 	private ProceduralSkyMaterial _sky;
 	private ShaderMaterial _horizon;
-	private Color _zenith, _horizonColor, _mist, _light;
-	private float _energy;
+	private Color _zenith, _horizonColor, _mist;
+	private OutdoorGarden _garden;
+	private ShaderMaterial _lawn;
 
 	protected override void CaptureDay()
 	{
@@ -28,17 +29,20 @@ public partial class RaidenOutdoor : RaidenStudio
 		_zenith = _sky.SkyTopColor;
 		_horizonColor = _sky.SkyHorizonColor;
 		_mist = _environment.FogLightColor;
-		_light = Sun.LightColor;
-		_energy = Sun.LightEnergy;
+		_garden = GetNode<OutdoorGarden>("Garden");
+		_lawn = (ShaderMaterial)((PlaneMesh)GetNode<MeshInstance3D>("Ground").Mesh).Material;
 	}
 
-	protected override void ApplyPalette(bool sunset)
+	protected override void ApplyPalette()
 	{
-		Sun.LightColor = sunset ? Sunset.Sun : _light;
-		Sun.LightEnergy = sunset ? Sunset.Energy : _energy;
-		_sky.SkyTopColor = sunset ? new Color("594aab") : _zenith;
-		_sky.SkyHorizonColor = sunset ? new Color("ffc597") : _horizonColor;
-		_environment.FogLightColor = sunset ? _sky.SkyHorizonColor : _mist;
-		_horizon.SetShaderParameter("sunset", sunset);
+		base.ApplyPalette();
+		_sky.SkyTopColor = Blend(_zenith, new Color("594aab"), new Color("111636"));
+		_sky.SkyHorizonColor = Blend(_horizonColor, new Color("ffc597"), new Color("4b5b86"));
+		_environment.FogLightColor = Blend(_mist, new Color("ffc597"), new Color("4b5b86"));
+		_horizon.SetShaderParameter("sunset", SunsetWeight);
+		_horizon.SetShaderParameter("night", Night);
+		_lawn.SetShaderParameter("night", Night);
+		_garden.Visible = !Inside;
+		_garden.SetNight(Night);
 	}
 }

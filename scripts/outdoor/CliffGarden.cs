@@ -29,9 +29,9 @@ internal sealed partial class CliffGarden
 		var gate = root.GetNode<MeshInstance3D>("Torii");
 		gate.Position = new Vector3(3.34f, 0, -6.02f);
 		gate.Scale = Vector3.One * 0.83f;
-		Lantern(new Vector3(-1.91f, 0, -1.69f), 0.83f);
-		Lantern(new Vector3(1.93f, 0, -1.94f), 0.74f);
-		Lantern(new Vector3(5.98f, 0, -4.1f), 0.95f);
+		Lantern(root, new Vector3(-1.91f, 0, -1.69f), 0.83f);
+		Lantern(root, new Vector3(1.93f, 0, -1.94f), 0.74f);
+		Lantern(root, new Vector3(5.98f, 0, -4.1f), 0.95f);
 		_mesh.Flush(root, "ShrineApproach", material);
 		Trees();
 		_mesh.Flush(root, "BlossomGrove", material);
@@ -120,8 +120,13 @@ internal sealed partial class CliffGarden
 		}
 	}
 
-	private void Lantern(Vector3 pos, float s)
+	private void Lantern(Node3D root, Vector3 pos, float s)
 	{
+		root.AddChild(new OmniLight3D
+		{
+			Position = pos + Up * (1.073f * s), LightColor = new Color("ffad58"),
+			OmniRange = 2.3f * s, Visible = false,
+		});
 		void Slab(float y, float h, float w, float top, Color c)
 			=> _mesh.Block(pos + Up * (y * s), new Vector3(w, h, w) * s, c, top, Stone);
 		Slab(0.06f, 0.17f, 0.56f, 0.8f, Granite);

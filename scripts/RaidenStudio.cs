@@ -48,6 +48,7 @@ public partial class RaidenStudio : Node3D
 		yield return Guard;
 		yield return Braid;
 		yield return Profile;
+		yield return Views[1] with { Name = Views[0].Name + "_fringe_side", YawDegrees = -26f };
 		yield return Obi;
 		yield return Obi with { Name = Obi.Name + "_cover", Cover = 2 };
 		yield return Views[0] with { Name = Views[0].Name + "_cloth_side", SunYawDegrees = -65f, SunPitchDegrees = -24f };
@@ -63,7 +64,15 @@ public partial class RaidenStudio : Node3D
 		new Color(1f, 0.79f, 0.65f), 0.51f);
 
 	protected virtual float MaxPitch => 65f;
-	public bool IsSunset => _sunset;
+	public bool IsSunset => Mathf.IsEqualApprox(Hour, 18f);
+	public float Hour { get; private set; } = 12f;
+	public bool Cycling { get; set; }
+	public bool Inside { get; private set; }
+	private float LampPower => _lampOverride switch { true => 1f, false => 0f, null => Inside ? 1f : Night };
+	public bool LampOn => LampPower > 0f;
+	public float LampDistance { get; private set; } = 1.15f;
+	protected float Night => Mathf.SmoothStep(6f, 9f, Mathf.Abs(Hour - 12f));
+	protected float SunsetWeight => Mathf.SmoothStep(2f, 6f, Mathf.Abs(Hour - 12f));
 	public int LightingVersion => _version;
 	public bool ClothShadowEnabled => _version >= 10;
 	public float ClothShadowStrength { get; private set; } = 1f;
@@ -72,13 +81,14 @@ public partial class RaidenStudio : Node3D
 	protected DirectionalLight3D Sun { get; private set; }
 	private ShaderMaterial _paper;
 	private Palette _day;
-	private bool _sunset;
+	private LightingPreview _preview;
+	private bool? _lampOverride;
 	private ApplyCharacterLook _character;
 	private SpinY _spin;
 	private Vector3 _initialSun;
 	private readonly List<ShaderMaterial> _materials = new();
 	private readonly Dictionary<(ShaderMaterial, string), Variant> _production = new();
-	private const int Production = 10;
+	private const int Production = 12;
 	private int _version = Production;
 	private MeshInstance3D _cover;
 	private int _coverStep;
@@ -115,6 +125,10 @@ public partial class RaidenStudio : Node3D
 		_character = GetNode<ApplyCharacterLook>("Characters/RaidenShogun");
 		_spin = _character.GetNode<SpinY>("SpinY");
 		CaptureDay();
+		_day = new Palette(_paper?.GetShaderParameter("upper").AsColor() ?? default,
+			_paper?.GetShaderParameter("lower").AsColor() ?? default, Sun.LightColor, Sun.LightEnergy);
+		_preview = new LightingPreview(this);
+		LookdevSweep.CollectToonMaterials(_character, _materials);
 		_initialSun = Sun.RotationDegrees;
 		ResetStudio();
 
@@ -127,7 +141,7 @@ public partial class RaidenStudio : Node3D
 	{
 		if (_version != Production) SetVersion(Production);
 		SetClothShadowStrength(1f);
-		SetSunset(false);
+		SetLighting(12f);
 		SetCover(0);
 		_spin.Paused = true;
 		_character.Rotation = Vector3.Zero;
@@ -146,24 +160,76 @@ public partial class RaidenStudio : Node3D
 	protected virtual void CaptureDay()
 	{
 		_paper = (ShaderMaterial)((BoxMesh)GetNode<MeshInstance3D>("Ground").Mesh).Material;
-		_day = new Palette(_paper.GetShaderParameter("upper").AsColor(),
-			_paper.GetShaderParameter("lower").AsColor(), Sun.LightColor, Sun.LightEnergy);
 	}
 
-	internal void SetSunset(bool value)
+	// The same anchors work on both sides of midnight. Presets and captures
+	// leave the direction fixed so a change of palette can be isolated.
+	protected Color Blend(Color day, Color dusk, Color night) =>
+		day.Lerp(dusk, SunsetWeight).Lerp(night, Night);
+
+	internal void SetLighting(float hour, bool inside = false, bool? lamp = null, float distance = 1.15f)
 	{
-		if (_sunset == value) return;
-		_sunset = value;
-		ApplyPalette(value);
+		Inside = inside;
+		_lampOverride = lamp;
+		LampDistance = distance;
+		SetHour(hour);
 	}
 
-	protected virtual void ApplyPalette(bool sunset)
+	public void SetHour(float value)
 	{
-		Palette palette = sunset ? Sunset : _day;
-		_paper.SetShaderParameter("upper", palette.Upper);
-		_paper.SetShaderParameter("lower", palette.Lower);
-		Sun.LightColor = palette.Sun;
-		Sun.LightEnergy = palette.Energy;
+		Cycling = false;
+		Hour = Mathf.Clamp(value, 0f, 24f);
+		ApplyPalette();
+	}
+
+	public void SetInterior(bool value)
+	{
+		Inside = value;
+		ApplyPalette();
+	}
+
+	public void SetLamp(bool on)
+	{
+		_lampOverride = on;
+		UpdateLamp();
+	}
+
+	public void SetLampDistance(float distance)
+	{
+		LampDistance = distance;
+		UpdateLamp();
+	}
+
+	private void UpdateLamp() => _preview.Update(Inside, Night, LampPower, LampDistance);
+
+	protected virtual void ApplyPalette()
+	{
+		if (_paper != null)
+		{
+			_paper.SetShaderParameter("upper", Blend(_day.Upper, Sunset.Upper, new Color("151639")));
+			_paper.SetShaderParameter("lower", Blend(_day.Lower, Sunset.Lower, new Color("524c80")));
+		}
+		Sun.LightColor = Blend(_day.Sun, Sunset.Sun, new Color("abc3ff"));
+		float energy = Mathf.Lerp(Mathf.Lerp(_day.Energy, Sunset.Energy, SunsetWeight), 0.21f, Night);
+		Sun.LightEnergy = Inside ? energy * 0.64f : energy;
+		Vector3 fill = Vector3.One.Lerp(new Vector3(0.42f, 0.52f, 0.83f), Night);
+		if (Inside) fill = fill.Lerp(new Vector3(0.85f, 0.60f, 0.54f), 0.74f);
+		foreach (ShaderMaterial material in _materials)
+			material.SetShaderParameter(ShaderParams.EnvironmentFill, fill);
+		UpdateLamp();
+	}
+
+	private void AdvanceClock(float delta)
+	{
+		// Move relative to the manual direction, even when resuming mid-cycle.
+		float phase = Hour * Mathf.Tau / 24f;
+		Hour = Mathf.PosMod(Hour + delta * 0.5f, 24f);
+		float next = Hour * Mathf.Tau / 24f;
+		Vector3 angles = Sun.RotationDegrees;
+		angles.Y += 76f * (Mathf.Sin(phase) - Mathf.Sin(next));
+		angles.X = Mathf.Clamp(angles.X + 9f * (Mathf.Cos(2f * phase) - Mathf.Cos(2f * next)), -85f, -3f);
+		Sun.RotationDegrees = angles;
+		ApplyPalette();
 	}
 
 	// Remove later stages without enabling maps on slots that lack them.
@@ -184,22 +250,23 @@ public partial class RaidenStudio : Node3D
 		if (version < 8) parameters[ShaderParams.HeadShadowStrength] = 0f;
 		if (version < 9) parameters[ShaderParams.UseFaceRelief] = false;
 		if (version < 10) parameters[ShaderParams.UseClothShadow] = false;
+		if (version < 11) parameters[ShaderParams.RefinedReflections] = false;
+		if (version < 12) parameters[ShaderParams.EnvironmentLighting] = false;
 		return parameters;
 	}
 
 	private void SetVersion(int version)
 	{
-		if (_materials.Count == 0)
-			LookdevSweep.CollectToonMaterials(_character, _materials);
 		LookdevSweep.RestoreParameters(_production);
 		LookdevSweep.ApplyParameters(_materials, Baseline(version), _production);
 		_version = version;
-		string label = version switch { Production => "P3.8", 9 => "P3.7", 8 => "P3.6", 7 => "P3.5", 6 => "P3.4", 5 => "P3.3", 4 => "P3.2", 3 => "P3.1", _ => $"P{version}" };
+		string label = version switch { Production => "P4.0", 11 => "P3.9", 10 => "P3.8", 9 => "P3.7", 8 => "P3.6", 7 => "P3.5", 6 => "P3.4", 5 => "P3.3", 4 => "P3.2", 3 => "P3.1", _ => $"P{version}" };
 		GD.Print($"{Name} {label}");
 	}
 
 	public override void _Process(double delta)
 	{
+		if (Cycling) AdvanceClock((float)delta);
 		Vector2 input = Input.GetVector("ui_left", "ui_right", "ui_down", "ui_up");
 		if (input == Vector2.Zero)
 			return;
@@ -215,7 +282,7 @@ public partial class RaidenStudio : Node3D
 
 	public void ResetAll() => ResetStudio();
 
-	public void SetSunsetMode(bool value) => SetSunset(value);
+	public void SetSunsetMode(bool value) => SetHour(value ? 18f : 12f);
 
 	public void SetLightingVersion(int version) => SetVersion(version);
 
@@ -224,8 +291,6 @@ public partial class RaidenStudio : Node3D
 		value = Mathf.Clamp(value, 0f, 2f);
 		if (value == ClothShadowStrength) return;
 		ClothShadowStrength = value;
-		if (_materials.Count == 0)
-			LookdevSweep.CollectToonMaterials(_character, _materials);
 		foreach (ShaderMaterial material in _materials)
 			material.SetShaderParameter(ShaderParams.ClothShadowStrength, value);
 	}
@@ -266,7 +331,12 @@ public partial class RaidenStudio : Node3D
 				case Key.Key8: SelectView(7); break;
 				case Key.Key9: SelectView(8); break;
 				case Key.Key0: SelectView(9); break;
-				case Key.E: SetSunset(!_sunset); break;
+				case Key.E: SetSunsetMode(!IsSunset); break;
+				case Key.K: SetHour(Hour == 0f || Hour == 24f ? 12f : 0f); break;
+				case Key.Y: Cycling = !Cycling; break;
+				case Key.I: SetInterior(!Inside); break;
+				case Key.U: SetLamp(!LampOn); break;
+				case Key.P: SetVersion(_version == 11 ? Production : 11); break;
 				case Key.D: SetVersion(_version == 0 ? Production : 0); break;
 				case Key.L: SetVersion(_version == 1 ? Production : 1); break;
 				case Key.F: SetVersion(_version == 2 ? Production : 2); break;
@@ -274,6 +344,7 @@ public partial class RaidenStudio : Node3D
 				case Key.O: SetVersion(_version == 4 ? Production : 4); break;
 				case Key.C: SetVersion(_version == 5 ? Production : 5); break;
 				case Key.T: CycleCover(); break;
+				case Key.J: SetVersion(_version == 10 ? Production : 10); break;
 				case Key.M: SetVersion(_version == 9 ? Production : 9); break;
 				case Key.N: SetVersion(_version == 8 ? Production : 8); break;
 				case Key.V: SetVersion(_version == 7 ? Production : 7); break;

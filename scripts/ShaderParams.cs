@@ -132,6 +132,9 @@ public static class ShaderParams
 	public const string SurfaceFinish = "surface_finish";
 	public const string SilkStrength = "silk_strength";
 	public const string GoldFinishStrength = "gold_finish_strength";
+	public const string EnvironmentLighting = "environment_lighting";
+	public const string EnvironmentFill = "environment_fill";
+	public const string RefinedReflections = "refined_reflections";
 	public const string OutfitAoTex = "outfit_ao_tex";
 	public const string UseOutfitAo = "use_outfit_ao";
 	public const string ClothShadowTex = "cloth_shadow_tex";

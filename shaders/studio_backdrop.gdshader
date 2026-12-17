@@ -16,5 +16,9 @@ void fragment() {
 }
 
 void light() {
-	DIFFUSE_LIGHT = vec3(1.0 - 0.48 * floor_weight * (1.0 - ATTENUATION));
+	if (LIGHT_IS_DIRECTIONAL) {
+		DIFFUSE_LIGHT += vec3(1.0 - 0.48 * floor_weight * (1.0 - ATTENUATION));
+	} else {
+		DIFFUSE_LIGHT += floor_weight * LIGHT_COLOR * ATTENUATION * max(0.0, dot(NORMAL, LIGHT));
+	}
 }

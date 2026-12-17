@@ -577,6 +577,8 @@ public partial class ApplyCharacterLook : Node3D
 			BindExtraMap(material, ShaderParams.FaceReliefTex, ShaderParams.UseFaceRelief, Look.FaceReliefTex);
 		}
 		material.SetShaderParameter(ShaderParams.DetailMode, (int)detail);
+		material.SetShaderParameter(ShaderParams.RefinedReflections,
+			detail == DetailMode.Surface && resolved.RefinedReflections);
 		material.SetShaderParameter(ShaderParams.SurfaceFinish,
 			detail == DetailMode.Surface ? (int)resolved.Finish : (int)SurfaceFinish.Off);
 		if (detail != DetailMode.Off)

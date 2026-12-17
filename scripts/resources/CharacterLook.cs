@@ -29,6 +29,7 @@ public readonly struct ResolvedLookSlot
 	public DetailMode Detail { get; init; }
 	public Texture2D DetailTex { get; init; }
 	public SurfaceFinish Finish { get; init; }
+	public bool RefinedReflections { get; init; }
 	public Texture2D HairHighlightTex { get; init; }
 	public Texture2D HairLightTex { get; init; }
 	public Texture2D OutfitAoTex { get; init; }
@@ -232,6 +233,7 @@ public partial class CharacterLook : Resource
 					Detail = slot.Detail,
 					DetailTex = slot.DetailTex,
 					Finish = slot.Finish,
+					RefinedReflections = slot.RefinedReflections,
 					HairHighlightTex = slot.HairHighlightTex,
 					HairLightTex = slot.HairLightTex,
 					OutfitAoTex = slot.OutfitAoTex,

@@ -32,7 +32,8 @@ def main():
     checks["sash overlap turns into shadow"] = (
         mean(load("obi_shade_p37"), overlap) - mean(load("obi_shade"), overlap) > 120)
 
-    for current, old in (("ramp", "p37"), ("sunset", "sunset_p37")):
+    # Later stages also change the hair and clasp, both protected in this A/B.
+    for current, old in (("p38", "p37"), ("sunset_p38", "sunset_p37")):
         before, after = load(old), load(current)
         checks[f"{current} sleeve folds frame the brighter panel"] = (
             mean(before, fold) > mean(after, fold) + 7
@@ -48,7 +49,7 @@ def main():
             [(543, 205, 588, 242), (595, 307, 660, 344), (768, 337, 856, 363)])
 
     checks["full cover cancels the bias"] = ImageChops.difference(
-        load("obi_cover_ramp"), load("obi_cover_p37")).getbbox() is None
+        load("obi_cover_p38"), load("obi_cover_p37")).getbbox() is None
     for name, passed in checks.items():
         print(f"{'PASS' if passed else 'FAIL'}: {name}")
     return 0 if all(checks.values()) else 1

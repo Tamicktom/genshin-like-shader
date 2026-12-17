@@ -55,7 +55,8 @@ public partial class LookdevSweep : Node
 	private readonly record struct LookVariant(
 		string Name,
 		Dictionary<string, Godot.Variant> Params,
-		Dictionary<string, Godot.Variant> Scene = null);
+		Dictionary<string, Godot.Variant> Scene = null,
+		float? Hour = null, bool Inside = false, bool? Lamp = null, float Distance = 1.15f);
 
 	private static Dictionary<string, Godot.Variant> LegacyScene() => new()
 	{
@@ -98,6 +99,7 @@ public partial class LookdevSweep : Node
 			[ShaderParams.UseOutfitAo] = false,
 			[ShaderParams.UseClothShadow] = false,
 			[ShaderParams.SurfaceFinish] = (int)SurfaceFinish.Off,
+			[ShaderParams.RefinedReflections] = false,
 			[ShaderParams.UseLineStyle] = false,
 			["outline:" + ShaderParams.UseLineStyle] = false,
 			[ShaderParams.SpecularStrength] = 0.0f,
@@ -214,6 +216,21 @@ public partial class LookdevSweep : Node
 			new LookVariant("p31", RaidenStudio.Baseline(3)),
 			new LookVariant("p32", RaidenStudio.Baseline(4)),
 			new LookVariant("p33", RaidenStudio.Baseline(5)),
+			new LookVariant("p39", RaidenStudio.Baseline(11)),
+			new LookVariant("twilight", new(), Hour: 19.5f),
+			new LookVariant("night", new(), Hour: 0f),
+			new LookVariant("night_nolamp", new(), Hour: 0f, Lamp: false),
+			new LookVariant("night_far", new(), Hour: 0f, Distance: 2.25f),
+			new LookVariant("night_outside", new(), Hour: 0f, Distance: 4f),
+			new LookVariant("night_p39", RaidenStudio.Baseline(11), Hour: 0f),
+			new LookVariant("dbg_local", new() { [ShaderParams.DebugView] = 26 }, Neutral(), Hour: 0f),
+			new LookVariant("night_shade", new() { [ShaderParams.DebugView] = 3 }, Neutral(), Hour: 0f),
+			new LookVariant("interior_cover", new() { [ShaderParams.DebugView] = 22 }, Neutral(), Hour: 12f, Inside: true),
+			new LookVariant("interior", new(), Hour: 12f, Inside: true),
+			new LookVariant("interior_nolamp", new(), Hour: 12f, Inside: true, Lamp: false),
+			new LookVariant("interior_night", new(), Hour: 0f, Inside: true),
+			new LookVariant("p38", RaidenStudio.Baseline(10)),
+			new LookVariant("dbg_reflections", new() { [ShaderParams.DebugView] = 25 }, Neutral()),
 			new LookVariant("p37", RaidenStudio.Baseline(9)),
 			new LookVariant("dbg_cloth_shadow", new() { [ShaderParams.DebugView] = 24 }, Neutral()),
 			new LookVariant("shade_p37", new() { [ShaderParams.DebugView] = 3, [ShaderParams.UseClothShadow] = false }, Neutral()),
@@ -239,6 +256,7 @@ public partial class LookdevSweep : Node
 			new LookVariant("nofringe", new() { [ShaderParams.FringeStrength] = 0.0f }),
 			new LookVariant("dbg_face_light", new() { [ShaderParams.DebugView] = 16 }, Neutral()),
 			new LookVariant("sunset", new()),
+			new LookVariant("sunset_p38", RaidenStudio.Baseline(10)),
 			new LookVariant("sunset_p37", RaidenStudio.Baseline(9)),
 			new LookVariant("sunset_p36", RaidenStudio.Baseline(8)),
 			new LookVariant("sunset_p35", RaidenStudio.Baseline(7)),
@@ -265,6 +283,7 @@ public partial class LookdevSweep : Node
 				[ShaderParams.UseOutfitAo] = false,
 				[ShaderParams.UseClothShadow] = false,
 				[ShaderParams.SurfaceFinish] = (int)SurfaceFinish.Off,
+				[ShaderParams.RefinedReflections] = false,
 				[ShaderParams.UseLineStyle] = false,
 				["outline:" + ShaderParams.UseLineStyle] = false,
 				[ShaderParams.UseFaceLight] = false,
@@ -341,6 +360,7 @@ public partial class LookdevSweep : Node
 				[ShaderParams.UseOutfitAo] = false,
 				[ShaderParams.UseClothShadow] = false,
 				[ShaderParams.SurfaceFinish] = (int)SurfaceFinish.Off,
+				[ShaderParams.RefinedReflections] = false,
 				[ShaderParams.UseLineStyle] = false,
 				["outline:" + ShaderParams.UseLineStyle] = false,
 				[ShaderParams.UseFaceLight] = false,
@@ -437,7 +457,7 @@ public partial class LookdevSweep : Node
 					continue;
 				if (studio != null && studio is not RaidenOutdoor && variant.Name == "stone")
 					continue;
-				if (studio == null && variant.Name.StartsWith("sunset", System.StringComparison.Ordinal))
+				if (studio == null && (variant.Hour.HasValue || variant.Name.StartsWith("sunset", StringComparison.Ordinal)))
 					continue;
 				if (variantFilter.Count > 0 && !variantFilter.Contains(variant.Name))
 				{
@@ -556,7 +576,9 @@ public partial class LookdevSweep : Node
 	{
 		RestoreParams();
 		var studio = GetParent() as RaidenStudio;
-		studio?.SetSunset(shot.Variant.Name.StartsWith("sunset", StringComparison.Ordinal));
+		var variant = shot.Variant;
+		float hour = variant.Hour ?? (variant.Name.StartsWith("sunset", StringComparison.Ordinal) ? 18f : 12f);
+		studio?.SetLighting(hour, variant.Inside, variant.Lamp, variant.Distance);
 		ApplyParameters(_materials, shot.Variant.Params, _saved);
 
 		if (shot.Variant.Scene != null)
