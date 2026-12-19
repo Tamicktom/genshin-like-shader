@@ -28,6 +28,7 @@ public readonly struct ResolvedLookSlot
 	public bool FaceSwapSides { get; init; }
 	public DetailMode Detail { get; init; }
 	public Texture2D DetailTex { get; init; }
+	public bool EyeParallax { get; init; }
 	public SurfaceFinish Finish { get; init; }
 	public bool RefinedReflections { get; init; }
 	public Texture2D HairHighlightTex { get; init; }
@@ -87,9 +88,17 @@ public partial class CharacterLook : Resource
 	[Export]
 	public Texture2D FaceLightTex { get; set; }
 
-	/// <summary>Optional cheek threshold, nose glint and underside in face UVs.</summary>
+	/// <summary>RGBA stores the cheek threshold, legacy glint, underside and legacy threshold.</summary>
 	[Export]
 	public Texture2D FaceReliefTex { get; set; }
+
+	/// <summary>Use the two-sided shadow sweep authored for Raiden's face UVs.</summary>
+	[Export]
+	public bool FaceBands { get; set; }
+
+	/// <summary>Read the full cosine threshold in FaceLightTex alpha, including the projected neck.</summary>
+	[Export]
+	public bool AngularFaceShadow { get; set; }
 
 	[ExportGroup("Shadow Ramp")]
 	/// <summary>
@@ -232,6 +241,7 @@ public partial class CharacterLook : Resource
 					FaceSwapSides = slot.FaceSwapSides,
 					Detail = slot.Detail,
 					DetailTex = slot.DetailTex,
+					EyeParallax = slot.EyeParallax,
 					Finish = slot.Finish,
 					RefinedReflections = slot.RefinedReflections,
 					HairHighlightTex = slot.HairHighlightTex,

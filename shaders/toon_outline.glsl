@@ -28,7 +28,8 @@ layout(push_constant, std430) uniform Params {
 	float z_near;
 	float debug_mode; // 0 Final, 1 RawDepth, 3 DepthEdges, 4 Combined, 5 CharacterMask, 6 LineWeights
 	float use_character_mask; // 0/1
-	float _pad1;
+	float garden;
+	vec4 grade; // strength, dusk, night, interior
 } params;
 
 ivec2 clamp_coord(ivec2 c) {
@@ -97,19 +98,59 @@ float highlight_mask(ivec2 coord) {
 
 // Sample character coverage; max over a small neighborhood so hull/Sobel
 // dilation still sees the silhouette when the mask is half-resolution.
-vec2 character_mask(ivec2 coord) {
-	if (params.use_character_mask < 0.5) {
-		return vec2(1.0, 0.0);
-	}
+vec2 character_mask(ivec2 coord, out float center_coverage) {
 	vec2 px = 1.0 / params.raster_size;
 	vec2 uv = (vec2(coord) + 0.5) * px;
 	// A = coverage. R = surfaces opting into the finer edge treatment.
 	vec2 m = texture(mask_sampler, uv).ar;
+	center_coverage = m.x;
+	if (params.use_character_mask < 0.5) {
+		return vec2(1.0, 0.0);
+	}
 	m = max(m, texture(mask_sampler, uv + vec2(px.x, 0.0)).ar);
 	m = max(m, texture(mask_sampler, uv - vec2(px.x, 0.0)).ar);
 	m = max(m, texture(mask_sampler, uv + vec2(0.0, px.y)).ar);
 	m = max(m, texture(mask_sampler, uv - vec2(0.0, px.y)).ar);
 	return vec2(m.x, smoothstep(0.02, 0.65, m.y));
+}
+
+// Linear HDR, after ink and before Godot glow and output conversion.
+// Use centre coverage rather than the expanded mask used by the hull.
+vec3 finish_color(vec3 source, ivec2 pixel, float background) {
+	vec2 uv = (vec2(pixel) + 0.5) / params.raster_size;
+	float night = params.grade.z;
+	float dusk = params.grade.y * (1.0 - night);
+	float room = params.grade.w;
+	vec3 rgb = max(source, vec3(0.0));
+	float peak = max(max(rgb.r, rgb.g), rgb.b);
+	float luma = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
+
+	// Keep deep ink black. Cool penumbrae, with warmer paper bounce indoors.
+	float shadow = 1.0 - smoothstep(0.025, 0.42, luma);
+	vec3 lift = mix(vec3(0.002, 0.003, 0.010), vec3(0.007, 0.003, 0.006), room);
+	rgb += lift * shadow * smoothstep(0.035, 0.16, luma) * (1.0 + 0.65 * night);
+	vec3 light = vec3(1.055, 1.021, 0.978) + dusk * vec3(-0.050, 0.068, 0.111);
+	light += night * vec3(0.014, 0.070, 0.127);
+	rgb *= mix(light, vec3(1.0), 0.65 * shadow);
+
+	// Recede busy scenery at medium distance. Existing fog handles the horizon.
+	float air = params.garden * background * smoothstep(3.0, 16.0, linear_depth(pixel));
+	vec3 haze = mix(vec3(0.52, 0.69, 0.95), vec3(0.84, 0.44, 0.41), dusk);
+	haze = mix(haze, vec3(0.085, 0.118, 0.255), night);
+	rgb = mix(rgb, haze, 0.078 * air);
+	rgb = mix(rgb, vec3(dot(rgb, vec3(0.2126, 0.7152, 0.0722))), 0.022 * background + 0.065 * air);
+	vec2 offset = uv - vec2(0.5, 0.46);
+	float corners = smoothstep(0.045, 0.46, dot(offset, offset));
+	rgb *= 1.0 - background * (0.024 + 0.20 * corners + 0.045 * room);
+
+	// Roll off the brightest channel with one scale for all three. Preserve
+	// high-energy emission so the gems and lamps can still drive bloom.
+	float high = max(max(rgb.r, rgb.g), rgb.b);
+	float excess = max(high - 0.835, 0.0);
+	float compressed = 0.835 + excess / (1.0 + 7.0 * excess);
+	rgb *= min(1.0, compressed / max(high, 0.001));
+	rgb = mix(rgb, source, smoothstep(1.06, 1.52, peak));
+	return mix(source, rgb, params.grade.x);
 }
 
 void main() {
@@ -119,7 +160,8 @@ void main() {
 		return;
 	}
 
-	vec2 coverage = character_mask(uv);
+	float center_coverage;
+	vec2 coverage = character_mask(uv, center_coverage);
 	float mask = coverage.x;
 	vec2 edges = depth_edges(uv);
 	float edge = mix(edges.x, edges.y, coverage.y);
@@ -156,5 +198,8 @@ void main() {
 		color.rgb += params.highlight_color.rgb * clamp(hi, 0.0, 1.0);
 	}
 
+	if (params.grade.x > 0.0) {
+		color.rgb = finish_color(color.rgb, uv, 1.0 - center_coverage);
+	}
 	imageStore(color_image, uv, color);
 }

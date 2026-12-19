@@ -29,6 +29,9 @@ public partial class ToonOutlineCompositorEffect : CompositorEffect
 		LineWeights = 6,
 	}
 
+	[Export]
+	public bool DrawOutlines { get; set; } = true;
+
 	[ExportGroup("Detection")]
 	[Export(PropertyHint.Range, "0.5,8.0")]
 	public float Thickness { get; set; } = 1.0f;
@@ -83,7 +86,8 @@ public partial class ToonOutlineCompositorEffect : CompositorEffect
 	private Rid _depthView;
 	private Rid _depthViewSource;
 	// Publish the texture and its view together across the main/render threads.
-	private sealed record MaskFrame(Rid Texture, ViewportTexture Owner, Transform3D View, Projection Projection);
+	internal readonly record struct Grade(float Strength, float Dusk, float Night, bool Interior, bool Garden);
+	private sealed record MaskFrame(Rid Texture, ViewportTexture Owner, Transform3D View, Projection Projection, Grade ColorGrade);
 	private volatile MaskFrame _mask;
 	private Rid _fallbackMaskTexture;
 	private bool _shaderFailed;
@@ -102,12 +106,12 @@ public partial class ToonOutlineCompositorEffect : CompositorEffect
 	/// <summary>
 	/// Called each frame by CharacterMaskPass with the SubViewport RD texture.
 	/// </summary>
-	public void SetCharacterMaskTexture(Rid maskRd, ViewportTexture viewportTexture, Transform3D view, Projection projection)
+	internal void SetCharacterMaskTexture(Rid maskRd, ViewportTexture viewportTexture, Transform3D view, Projection projection, Grade grade)
 	{
 		// RenderSceneData uses Forward+ clip space (flipped Y, reverse Z).
 		Projection correction = Projection.CreateDepthCorrection(true);
 		correction.Z.Z = -0.5f;
-		_mask = new MaskFrame(maskRd, viewportTexture, view, correction * projection);
+		_mask = new MaskFrame(maskRd, viewportTexture, view, correction * projection, grade);
 	}
 
 	// The resource can outlive the scene and its SubViewport. Release RIDs
@@ -176,7 +180,8 @@ public partial class ToonOutlineCompositorEffect : CompositorEffect
 		}
 
 		MaskFrame mask = _mask;
-		bool maskActive = UseCharacterMask && mask != null && mask.Texture.IsValid;
+		bool maskActive = mask != null && mask.Texture.IsValid
+			&& (UseCharacterMask || mask.ColorGrade.Strength > 0f);
 		// The editor can override the rendered camera without changing the
 		// scene's current Camera3D. Never stamp another view's mask onto it.
 		if (maskActive && (!mask.View.IsEqualApprox(sceneData.GetCamTransform())
@@ -184,7 +189,7 @@ public partial class ToonOutlineCompositorEffect : CompositorEffect
 			|| !mask.Projection.Z.IsEqualApprox(camProj.Z) || !mask.Projection.W.IsEqualApprox(camProj.W)))
 			return;
 
-		byte[] pushConstants = BuildPushConstants(size, maskActive);
+		byte[] pushConstants = BuildPushConstants(size, maskActive && UseCharacterMask, maskActive ? mask.ColorGrade : default);
 		uint viewCount = sceneBuffers.GetViewCount();
 
 		for (uint view = 0; view < viewCount; view++)
@@ -424,9 +429,9 @@ public partial class ToonOutlineCompositorEffect : CompositorEffect
 		return reader.ReadToEnd();
 	}
 
-	private byte[] BuildPushConstants(Vector2I size, bool maskActive)
+	private byte[] BuildPushConstants(Vector2I size, bool maskActive, Grade grade)
 	{
-		var floats = new float[20];
+		var floats = new float[24];
 		int i = 0;
 
 		floats[i++] = size.X;
@@ -436,8 +441,8 @@ public partial class ToonOutlineCompositorEffect : CompositorEffect
 
 		// Reuse former NormalThreshold slot for environment outline strength.
 		floats[i++] = EnvironmentOutlineStrength;
-		floats[i++] = OutlineStrength;
-		floats[i++] = HighlightStrength;
+		floats[i++] = DrawOutlines ? OutlineStrength : 0f;
+		floats[i++] = DrawOutlines ? HighlightStrength : 0f;
 		floats[i++] = HighlightYOffset;
 
 		floats[i++] = OutlineColor.R;
@@ -453,7 +458,12 @@ public partial class ToonOutlineCompositorEffect : CompositorEffect
 		floats[i++] = _zNear;
 		floats[i++] = (float)DebugMode;
 		floats[i++] = maskActive ? 1.0f : 0.0f;
-		floats[i++] = 0.0f;
+		floats[i++] = grade.Garden ? 1f : 0f;
+
+		floats[i++] = grade.Strength;
+		floats[i++] = grade.Dusk;
+		floats[i++] = grade.Night;
+		floats[i++] = grade.Interior ? 1f : 0f;
 
 		var bytes = new byte[floats.Length * sizeof(float)];
 		System.Buffer.BlockCopy(floats, 0, bytes, 0, bytes.Length);

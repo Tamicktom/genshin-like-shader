@@ -53,6 +53,12 @@ uniform bool use_scene_lighting = false;
 uniform vec4 sky_fill : source_color = vec4(0.5, 0.65, 0.95, 1.0);
 uniform vec4 ground_fill : source_color = vec4(0.54, 0.64, 0.7, 1.0);
 uniform float fill_strength : hint_range(0.0, 1.0) = 1.0;
+// Linear reflectances. Screen W blends the room, lamp W is its power.
+uniform float bounce_strength : hint_range(0.0, 2.0) = 0.0;
+uniform vec3 bounce_floor;
+uniform vec4 bounce_screen;
+uniform vec4 bounce_lamp;
+uniform vec4 bounce_lamp_color; // RGB and range in metres
 uniform float sun_rim_strength : hint_range(0.0, 0.5) = 0.14;
 
 group_uniforms ShadowRamp;
@@ -140,12 +146,15 @@ uniform bool use_face_shadow = false;
 // Keep geometric self-shadow out of the authored face map.
 uniform float head_shadow_coverage : hint_range(0.0, 1.0) = 0.0;
 uniform float head_shadow_strength : hint_range(0.0, 1.0) = 0.0;
-// R: fringe silhouette, G: lid/jaw contact, B: refined cheek/nose threshold.
+// R: fringe, G: lid/jaw contact, B: legacy threshold, A: full angular threshold.
 uniform sampler2D face_light_tex : filter_linear, repeat_disable;
 uniform bool use_face_light = false;
-// R follows the mirrored cheek. G and B stay in the unmirrored nose UVs.
+// R/A: current/legacy mirrored cheek. G/B: legacy glint and underside in fixed UVs.
 uniform sampler2D face_relief_tex : filter_linear, repeat_disable;
 uniform bool use_face_relief = false;
+uniform bool face_bands = false;
+uniform bool angular_face_shadow = false;
+uniform bool legacy_face_relief = false;
 uniform float fringe_strength : hint_range(0.0, 1.0) = 0.78;
 // Neck-only projection: R = facial blend weight, GB = UV on face_shadow_tex.
 // Uses the face ramp (row 7) at the seam and fades back into body shading below.
@@ -190,6 +199,7 @@ uniform float cloth_shadow_strength : hint_range(0.0, 2.0) = 1.0;
 // light(); iris and surface read the shared atlas in fragment().
 uniform int detail_mode : hint_enum("Off", "Face", "Iris", "Surface") = 0;
 uniform sampler2D detail_tex : filter_linear, repeat_disable;
+uniform bool eye_parallax = false;
 const int DETAIL_FACE = 1;
 const int DETAIL_IRIS = 2;
 const int DETAIL_SURFACE = 3;
@@ -213,7 +223,9 @@ group_uniforms Debug;
 // 24 applied cloth bias (R expands shadow, G expands light).
 // 25 refined hair strokes, broad gold band and narrow flash.
 // 26 local diffuse light before albedo.
-uniform int debug_view : hint_range(0, 26) = 0;
+// 27 indirect diffuse before albedo, amplified four times.
+// 28 iris disk, pupil and catchlights.
+uniform int debug_view : hint_range(0, 28) = 0;
 // Slot index uploaded per material so mismatched presets are visible.
 uniform float debug_slot_id : hint_range(0.0, 8.0) = 0.0;
 
@@ -230,6 +242,37 @@ varying vec3 v_detail;
 varying vec4 v_hair;
 varying float v_outfit_ao;
 varying vec3 v_ambient;
+varying vec3 v_bounce; // sky, floor, lantern pool weights
+
+// The 1024px head atlas has four disconnected mesh islands per eye.
+// Use the gaps between islands so every vertex in a layer moves together.
+float eye_depth(vec2 uv) {
+	vec2 p = uv * 1024.0;
+	if (p.x > 982.0 && p.y > 181.0) return -0.019; // recessed pupil
+	if (p.x < 884.0 && p.y > 186.0) return 0.029; // white reflection
+	if (p.x < 928.0 && p.y > 208.0) return 0.018; // lavender reflection
+	return 0.0;
+}
+
+void vertex() {
+	if (eye_parallax && detail_mode == DETAIL_IRIS) {
+		// One view direction for both eyes. Keep the lid and iris rim fixed.
+		mat3 to_model = transpose(mat3(MODEL_MATRIX));
+		vec3 view_axis = normalize(to_model * MAIN_CAM_INV_VIEW_MATRIX[2].xyz);
+		vec3 forward = normalize(to_model * head_forward);
+		vec3 lateral = view_axis - dot(view_axis, forward) * forward;
+		// Plane normals fitted to the two iris disks in the supplied mesh.
+		// Project along each disk to avoid burying the far pupil under it.
+		vec3 axis = VERTEX.x < 0.3 ? vec3(0.369, -0.262, 0.892) : vec3(0.704, -0.229, 0.673);
+		float facing = smoothstep(0.42, 0.82, dot(view_axis, axis));
+		vec3 slide = lateral - axis * dot(axis, lateral);
+		// The outer reflection has very little clearance at three-quarter views.
+		// Return to the mesh's own depth as the head reaches profile.
+		float depth = eye_depth(UV);
+		float fade = smoothstep(0.48, depth > 0.0 ? 0.89 : 0.76, dot(view_axis, forward));
+		VERTEX -= slide * depth * facing * fade;
+	}
+}
 
 bool skin_or_face(float row) {
 	return row < 0.5 || abs(row - 7.0) < 0.5;
@@ -239,8 +282,9 @@ bool skin_or_face(float row) {
 // the character rotates or the camera looks down onto the crown.
 vec3 hemisphere(vec3 n, float row) {
 	float up = clamp(0.5 + 0.5 * n.y, 0.0, 1.0);
-	vec3 sky = sky_fill.rgb;
-	vec3 ground = ground_fill.rgb;
+	float room = bounce_screen.w * min(1.0, bounce_strength);
+	vec3 sky = mix(sky_fill.rgb, bounce_screen.rgb, room);
+	vec3 ground = mix(ground_fill.rgb, bounce_floor, room);
 	// Separate the hue of the visible backdrop from the diffuse light level.
 	sky /= max(max(sky.r, sky.g), max(sky.b, 0.12));
 	ground /= max(max(ground.r, ground.g), max(ground.b, 0.12));
@@ -248,6 +292,23 @@ vec3 hemisphere(vec3 n, float row) {
 	vec3 bottom = mix(vec3(1.0), ground, 0.45) * 0.48;
 	// Keep face and skin flat across the modeled nose and projected neck.
 	return mix(bottom, top, skin_or_face(row) ? 0.54 : up);
+}
+
+// Broad diffuse response from the upper hemisphere and the floor below
+// this point. Ignore sculpted skin normals across the face/neck interface.
+vec3 bounce_sources(vec3 world, vec3 n, float row) {
+	bool skin = skin_or_face(row);
+	float up = skin ? 0.52 : smoothstep(-0.92, 0.92, n.y);
+	float height = smoothstep(0.0, 2.1, world.y);
+	float downward = (1.0 - 0.75 * up) * mix(1.0, 0.44, height);
+	float pool = 0.0;
+	if (bounce_lamp.w > 0.0) {
+		vec3 ray = bounce_lamp.xyz - vec3(world.x, 0.0, world.z);
+		float range = max(bounce_lamp_color.w, 0.01);
+		float falloff = max(1.0 - dot(ray, ray) / (range * range), 0.0);
+		pool = bounce_lamp.w * downward * falloff * falloff;
+	}
+	return vec3(0.18 + 0.72 * up, downward, pool);
 }
 
 // Project the sun onto the view plane. Its length fades the highlight
@@ -353,9 +414,13 @@ void fragment() {
 
 	// Gentle flat fill — keep this low so lit areas are not washed out.
 	// Combined with ambient_max_blend in light() to approximate max(indirect, direct).
+	v_bounce = vec3(0.0);
 	v_ambient = ambient_color.rgb * ambient_strength;
 	if (use_scene_lighting) {
 		vec3 up_normal = mat3(INV_VIEW_MATRIX) * NORMAL;
+		if (bounce_strength > 0.0 && fill_strength > 0.0) {
+			v_bounce = bounce_sources((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, up_normal, v_ramp_row);
+		}
 		v_ambient = mix(v_ambient, hemisphere(up_normal, v_ramp_row) * ambient_strength, fill_strength);
 	}
 	if (environment_lighting) {
@@ -532,20 +597,36 @@ void light() {
 
 			float dot_f = face_forward_sign * dot(forward_xz, light_xz);
 			float dot_r = clamp(face_side_sign * dot(right_xz, light_xz), -1.0, 1.0);
-			// Fade out just *past* 90° so a pure side light still fully lights the near half.
+			// Legacy maps fade the lit half out just past 90°.
 			float front = smoothstep(-2.0 * face_soft, 0.0, dot_f);
-
-			// acos/PI*2 ∈ [0,2]. Remap so front ≈ 0 and side ≈ 1: lit when map > angle.
-			float dot_r_acos = (acos(dot_r) / PI) * 2.0;
-			face_angle = (dot_r < 0.0) ? (dot_r_acos - 1.0) : (1.0 - dot_r_acos);
+			bool bands = face_bands && relief;
+			bool angular = bands && angular_face_shadow && !legacy_face_relief;
+			bool rear = bands && !angular && dot_f < 0.0;
+			float side = 0.0;
+			if (angular) {
+				// One monotonic threshold for both halves of the head rotation.
+				face_angle = clamp(0.5 - 0.5 * dot_f, 0.03, 0.97);
+				front = 1.0 - smoothstep(0.5, 0.72, face_angle);
+			} else if (bands) {
+				// Read the far-cheek SDF in reverse from the other side for backlight.
+				// Hold a common centre contour across 80–100° on both sweeps.
+				float angle = degrees(acos(clamp(abs(dot_f), 0.0, 1.0)));
+				float sweep = smoothstep(34.0, 80.0, angle);
+				face_angle = mix(-face_soft, 1.0, sweep);
+				side = smoothstep(0.65, 1.0, sweep);
+				front = rear ? sweep : 1.0;
+			} else {
+				float dot_r_acos = (acos(dot_r) / PI) * 2.0;
+				face_angle = (dot_r < 0.0) ? (dot_r_acos - 1.0) : (1.0 - dot_r_acos);
+			}
 
 			vec2 base_face_uv = use_face_shadow ? v_uv : neck_projection.gb;
 			if (!use_face_shadow && v_neck_side < 0.0) {
 				base_face_uv.x = 2.0 * face_mirror_axis - base_face_uv.x;
 			}
 			vec2 face_uv = vec2(2.0 * face_mirror_axis - base_face_uv.x, base_face_uv.y);
-			vec2 sample_uv = (dot_r < 0.0) ? face_uv : base_face_uv;
-			face_map_value = texture(face_shadow_tex, sample_uv).r;
+			vec2 sample_uv = ((dot_r < 0.0) != rear) ? face_uv : base_face_uv;
+			face_map_value = angular ? texture(face_light_tex, sample_uv).a : texture(face_shadow_tex, sample_uv).r;
 			float edge_soft = face_soft;
 			if (use_face_light) {
 				// The jaw straddles the seam. Sample the same fixed contact
@@ -564,11 +645,15 @@ void light() {
 					contact = mix(contact, max(contact, raised * face_weight), chin * elevation);
 					contact *= 1.0 + 0.55 * elevation;
 					if (use_face_shadow && detail_mode == DETAIL_FACE) {
-						// The tip slides toward the key, the cast mark in the opposite
-						// direction. Both cross the centre continuously at frontal light.
-						vec2 peak = base_face_uv - vec2(0.007 * sun.x, 0.005 * elevation);
-						vec2 foot = base_face_uv + vec2(0.014 * sun.x, 0.010 * elevation);
-						nose_glint = texture(face_relief_tex, peak).g * (0.30 + 0.70 * visible);
+						// The albedo already has a painted highlight. Only older
+						// comparisons add a second, moving specular spot.
+						if (!bands || legacy_face_relief) {
+							vec2 peak = base_face_uv - vec2(0.007 * sun.x, 0.005 * elevation);
+							nose_glint = texture(face_relief_tex, peak).g * (0.30 + 0.70 * visible);
+						}
+						// The angular map already shades the side of the nose.
+						// Keep the moving underside closer to the tip.
+						vec2 foot = base_face_uv + vec2((angular ? 0.009 : 0.014) * sun.x, 0.010 * elevation);
 						nose_shadow = texture(face_relief_tex, foot).b * (0.25 + 0.68 * elevation) * visible * front;
 					}
 				}
@@ -581,16 +666,17 @@ void light() {
 					fringe = coverage * forehead * smoothstep(-0.18, 0.17, dot_f);
 				}
 			}
-			if (use_face_shadow && detail_mode == DETAIL_FACE) {
+			if (!angular && use_face_shadow && detail_mode == DETAIL_FACE) {
 				// R: artist threshold. G: blend back to the mesh bake at the jaw.
 				// Keep the original front/back fade independent of edge definition.
 				detail = texture(detail_tex, sample_uv).rgb;
 				float threshold = detail.r;
 				if (relief) {
-					threshold = texture(face_relief_tex, sample_uv).r;
+					vec4 contours = texture(face_relief_tex, sample_uv);
+					threshold = bands && !legacy_face_relief ? contours.r : contours.a;
 					// Let the far cheek turn away a little sooner under a high key.
 					// The baked jaw and the fully lit side keep their original cut.
-					face_angle += 0.055 * elevation * detail.g * smoothstep(0.05, 0.5, face_angle);
+					face_angle += 0.055 * elevation * detail.g * smoothstep(0.05, 0.5, face_angle) * (1.0 - side);
 				} else if (use_face_light) {
 					threshold = texture(face_light_tex, sample_uv).b;
 				}
@@ -601,9 +687,34 @@ void light() {
 			// Soft comparison against the face map. Cap the threshold so texels baked
 			// at 1 ("lit until the light is fully to the side") stay lit at 90°.
 			float face_cut = min(face_angle, 1.0 - edge_soft);
-			ndl_shade = smoothstep(-edge_soft, edge_soft, face_map_value - face_cut) * front;
-			ramp_u = clamp(1.0 - (face_angle - face_map_value) / max(ramp_shadow_width, 0.01), 0.0, 1.0);
-			ramp_u = min(ramp_u, mix(ramp_cast_position, 1.0, front));
+			if (angular) {
+				// The alpha map covers the entire face and projected neck. Mirror
+				// only by light side, keeping the under-eye shape through 90°.
+				float delta = face_map_value - face_angle;
+				ndl_shade = 1.0 / (1.0 + exp(-100.0 * delta));
+				float jaw = 1.0 - smoothstep(0.23, 0.34, base_face_uv.y);
+				ndl_shade *= 1.0 - 0.32 * jaw * (1.0 - abs(dot_f));
+				ramp_u = clamp(1.0 + delta / max(ramp_shadow_width, 0.01), 0.0, 1.0);
+			} else if (bands) {
+				// One shallow turn at the nose. Use the same signed distance on
+				// the projected jaw so neither the colour nor the cut flips at 90°.
+				float tip = 1.0 - smoothstep(0.0, 0.044, abs(base_face_uv.y - 0.453));
+				float x = (dot_r < 0.0 ? face_uv.x : base_face_uv.x) - face_mirror_axis;
+				float centre = 2.4 * (x + (0.008 - 0.012 * elevation) * tip);
+				float distance_to_cut = (face_map_value - face_cut) * (rear ? -1.0 : 1.0);
+				distance_to_cut = mix(distance_to_cut, centre, side);
+				edge_soft *= 1.0 - 0.40 * side;
+				ndl_shade = smoothstep(-edge_soft, edge_soft, distance_to_cut);
+				// Grazing light reaches the cheek more readily than the underside
+				// of the jaw. Continue this attenuation into the projected neck.
+				float jaw = 1.0 - smoothstep(0.23, 0.34, base_face_uv.y);
+				ndl_shade *= 1.0 - 0.32 * jaw * side;
+				ramp_u = clamp(1.0 + distance_to_cut / max(ramp_shadow_width, 0.01), 0.0, 1.0);
+			} else {
+				ndl_shade = smoothstep(-edge_soft, edge_soft, face_map_value - face_cut) * front;
+				ramp_u = clamp(1.0 - (face_angle - face_map_value) / max(ramp_shadow_width, 0.01), 0.0, 1.0);
+				ramp_u = min(ramp_u, mix(ramp_cast_position, 1.0, front));
+			}
 			// Outer band uses the map value as its "wrap" source so strength 0 still no-ops.
 			wrap_ndl = mix(body_wrap, face_map_value, face_weight);
 			ndl_shade = mix(body_shade, ndl_shade, face_weight);
@@ -688,6 +799,28 @@ void light() {
 			}
 		}
 
+		// The directional pass resolves bounce once. Feather the reflected
+		// contribution across the existing cel edge without moving the cut.
+		vec3 reflected = vec3(0.0);
+		if (use_scene_lighting && bounce_strength > 0.0 && fill_strength > 0.0) {
+			float weight = 1.0 - shade;
+			if (cloth_row(v_ramp_row)) {
+				// Painted fold offsets steer the direct cut only.
+				float edge = smoothstep(-0.12, 0.12 + soft, body_wrap - shadow_threshold);
+				weight = 1.0 - min(edge, cast_shade);
+			}
+			float exposure = mix(0.48, 1.0, cast_shade);
+			float occlusion = 1.0 - 0.78 * max(v_outfit_ao, max(v_hair.r, contact));
+			float response = skin_or_face(v_ramp_row) ? 0.56 : mix(0.85, 0.24, metal_mask);
+			// Keep sky chroma independent of the key, especially at dusk.
+			float energy = max(max(LIGHT_COLOR.r, LIGHT_COLOR.g), LIGHT_COLOR.b);
+			vec3 sky = mix(sky_fill.rgb, bounce_screen.rgb, bounce_screen.w);
+			vec3 upper = sky * (v_bounce.x * energy * exposure * 0.33);
+			vec3 lower = bounce_floor * LIGHT_COLOR * (v_bounce.y * exposure * 0.31);
+			vec3 pool = bounce_lamp_color.rgb * mix(bounce_floor, vec3(0.48), 0.32) * v_bounce.z * 1.22;
+			reflected = (upper + lower + pool) * (weight * response * occlusion * bounce_strength * fill_strength);
+		}
+
 		if (debug_view != 0) {
 			vec3 signal = vec3(0.0);
 			if (debug_view == 1) {
@@ -739,6 +872,12 @@ void light() {
 				signal = vec3(max(cloth_bias, 0.0), max(-cloth_bias, 0.0), 0.0);
 			} else if (debug_view == 25) {
 				signal = vec3(refined_hair ? hair_stroke : 0.0, polished * gold_bands);
+			} else if (debug_view == 27) {
+				signal = reflected * 4.0;
+			} else if (debug_view == 28 && detail_mode == DETAIL_IRIS) {
+				float depth = eye_depth(v_uv);
+				signal = depth < 0.0 ? vec3(0.0, 1.0, 0.0) :
+					(depth > 0.0 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0));
 			}
 			DIFFUSE_LIGHT = signal;
 			SPECULAR_LIGHT = vec3(0.0);
@@ -785,7 +924,7 @@ void light() {
 				float bounce = fill * (skin ? 0.55 : 1.0);
 				vec3 direct = lit_term * key * light_intensity * (1.0 - 0.18 * bounce);
 				vec3 floor_term = v_ambient * ambient_max_blend * (1.0 - 0.9 * bounce);
-				DIFFUSE_LIGHT += max(direct - floor_term, vec3(0.0));
+				DIFFUSE_LIGHT += max(direct - floor_term, vec3(0.0)) + reflected;
 			} else {
 				vec3 direct = lit_term * LIGHT_COLOR * light_intensity;
 				vec3 ambient_term = v_ambient;

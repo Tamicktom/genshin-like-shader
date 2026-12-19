@@ -184,6 +184,10 @@ public partial class LookSlot : Resource
 	[Export]
 	public Texture2D DetailTex { get; set; }
 
+	/// <summary>View-dependent pupil and catchlight layers on Raiden's iris mesh.</summary>
+	[Export]
+	public bool EyeParallax { get; set; }
+
 	[Export]
 	public SurfaceFinish Finish { get; set; }
 

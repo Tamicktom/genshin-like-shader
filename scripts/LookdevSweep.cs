@@ -56,7 +56,8 @@ public partial class LookdevSweep : Node
 		string Name,
 		Dictionary<string, Godot.Variant> Params,
 		Dictionary<string, Godot.Variant> Scene = null,
-		float? Hour = null, bool Inside = false, bool? Lamp = null, float Distance = 1.15f);
+		float? Hour = null, bool Inside = false, bool? Lamp = null, float Distance = 1.15f, float Grade = 1f,
+		bool Shadows = true, bool Contact = true, float Bounce = 1f);
 
 	private static Dictionary<string, Godot.Variant> LegacyScene() => new()
 	{
@@ -216,6 +217,39 @@ public partial class LookdevSweep : Node
 			new LookVariant("p31", RaidenStudio.Baseline(3)),
 			new LookVariant("p32", RaidenStudio.Baseline(4)),
 			new LookVariant("p33", RaidenStudio.Baseline(5)),
+			new LookVariant("p433", new() { [ShaderParams.EyeParallax] = false }),
+			new LookVariant("dbg_eyes", new() { [ShaderParams.DebugView] = 28 }, Neutral()),
+			new LookVariant("dbg_eyes_p433", new() { [ShaderParams.EyeParallax] = false, [ShaderParams.DebugView] = 28 }, Neutral()),
+			new LookVariant("p432", new() { [ShaderParams.AngularFaceShadow] = false }),
+			new LookVariant("shade_p432", new() { [ShaderParams.AngularFaceShadow] = false, [ShaderParams.DebugView] = 3 }, Neutral()),
+			new LookVariant("p431", new() { [ShaderParams.LegacyFaceRelief] = true }),
+			new LookVariant("shade_p431", new() { [ShaderParams.LegacyFaceRelief] = true, [ShaderParams.DebugView] = 3 }, Neutral()),
+			new LookVariant("dbg_face_relief_p431", new() { [ShaderParams.LegacyFaceRelief] = true, [ShaderParams.DebugView] = 23 }, Neutral()),
+			new LookVariant("p43", new() { [ShaderParams.FaceBands] = false }),
+			new LookVariant("shade_p43", new() { [ShaderParams.FaceBands] = false, [ShaderParams.DebugView] = 3 }, Neutral()),
+			new LookVariant("p42", new(), Hour: 12f, Bounce: 0f),
+			new LookVariant("shade_p42", new() { [ShaderParams.DebugView] = 3 }, Neutral(), Hour: 12f, Bounce: 0f),
+			new LookVariant("sunset_p42", new(), Hour: 18f, Bounce: 0f),
+			new LookVariant("night_p42", new(), Hour: 0f, Bounce: 0f),
+			new LookVariant("interior_p42", new(), Hour: 12f, Inside: true, Bounce: 0f),
+			new LookVariant("bounce_half", new(), Hour: 12f, Bounce: 0.5f),
+			new LookVariant("dbg_bounce", new() { [ShaderParams.DebugView] = 27 }, Neutral(), Hour: 12f),
+			new LookVariant("interior_bounce", new() { [ShaderParams.DebugView] = 27 }, Neutral(), Hour: 12f, Inside: true),
+			new LookVariant("night_bounce", new() { [ShaderParams.DebugView] = 27 }, Neutral(), Hour: 0f),
+			new LookVariant("night_bounce_far", new() { [ShaderParams.DebugView] = 27 }, Neutral(), Hour: 0f, Distance: 2.25f),
+			new LookVariant("p41", new(), Hour: 12f, Shadows: false, Contact: false),
+			new LookVariant("night_p41", new(), Hour: 0f, Shadows: false, Contact: false),
+			new LookVariant("interior_p41", new(), Hour: 12f, Inside: true, Shadows: false, Contact: false),
+			new LookVariant("night_noshadows", new(), Hour: 0f, Shadows: false),
+			new LookVariant("night_far_noshadows", new(), Hour: 0f, Distance: 2.25f, Shadows: false),
+			new LookVariant("night_nocontact", new(), Hour: 0f, Contact: false),
+			new LookVariant("interior_noshadows", new(), Hour: 12f, Inside: true, Shadows: false),
+			new LookVariant("p40", new(), Hour: 12f, Grade: 0f),
+			new LookVariant("sunset_p40", new(), Hour: 18f, Grade: 0f),
+			new LookVariant("twilight_p40", new(), Hour: 19.5f, Grade: 0f),
+			new LookVariant("night_p40", new(), Hour: 0f, Grade: 0f),
+			new LookVariant("interior_p40", new(), Hour: 12f, Inside: true, Grade: 0f),
+			new LookVariant("grade_half", new(), Hour: 12f, Grade: 0.5f),
 			new LookVariant("p39", RaidenStudio.Baseline(11)),
 			new LookVariant("twilight", new(), Hour: 19.5f),
 			new LookVariant("night", new(), Hour: 0f),
@@ -241,12 +275,12 @@ public partial class LookdevSweep : Node
 			new LookVariant("p35", RaidenStudio.Baseline(7)),
 			new LookVariant("dbg_head_shadow", new() { [ShaderParams.DebugView] = 22 }, Neutral()),
 			new LookVariant("p34", RaidenStudio.Baseline(6)),
-			new LookVariant("p34_nocomp", RaidenStudio.Baseline(6), new() { ["comp:enabled"] = false }),
+			new LookVariant("p34_nocomp", RaidenStudio.Baseline(6), new() { ["comp:DrawOutlines"] = false }),
 			new LookVariant("nosilk", new() { [ShaderParams.SilkStrength] = 0.0f }),
 			new LookVariant("nogoldfinish", new() { [ShaderParams.GoldFinishStrength] = 0.0f }),
 			new LookVariant("dbg_finish", new() { [ShaderParams.DebugView] = 20 }, Neutral()),
 			new LookVariant("dbg_specular", new() { [ShaderParams.DebugView] = 21 }, Neutral()),
-			new LookVariant("p33_nocomp", RaidenStudio.Baseline(5), new() { ["comp:enabled"] = false }),
+			new LookVariant("p33_nocomp", RaidenStudio.Baseline(5), new() { ["comp:DrawOutlines"] = false }),
 			new LookVariant("dbg_hull", new() { [ShaderParams.DebugView] = 19, ["outline:" + ShaderParams.DebugView] = 19 }, Neutral()),
 			new LookVariant("dbg_lines", new(), new() { ["comp:DebugMode"] = (int)ToonOutlineCompositorEffect.OutlineDebugMode.LineWeights }),
 			new LookVariant("dbg_outfit_ao", new() { [ShaderParams.DebugView] = 18 }, Neutral()),
@@ -308,7 +342,7 @@ public partial class LookdevSweep : Node
 			new LookVariant("ambient_add", new() { [ShaderParams.AmbientStrength] = 0.2f, [ShaderParams.AmbientMaxBlend] = 0.0f }),
 			// Outline ownership (formerly --outline-ab): hull vs screen-space compositor.
 			new LookVariant("nohull", new() { ["outline:" + ShaderParams.OutlineWidth] = 0.0f }),
-			new LookVariant("nocomp", new(), new() { ["comp:enabled"] = false }),
+			new LookVariant("nocomp", new(), new() { ["comp:DrawOutlines"] = false }),
 			new LookVariant("comp_unmasked", new(), new() { ["comp:UseCharacterMask"] = false, ["comp:EnvironmentOutlineStrength"] = 1.0f }),
 			new LookVariant("comp_mask", new(), new() { ["comp:DebugMode"] = (int)ToonOutlineCompositorEffect.OutlineDebugMode.CharacterMask }),
 			new LookVariant("nohighlight", new(), new() { ["comp:HighlightStrength"] = 0.0f }),
@@ -578,6 +612,10 @@ public partial class LookdevSweep : Node
 		var studio = GetParent() as RaidenStudio;
 		var variant = shot.Variant;
 		float hour = variant.Hour ?? (variant.Name.StartsWith("sunset", StringComparison.Ordinal) ? 18f : 12f);
+		studio?.SetLocalShadows(variant.Shadows);
+		studio?.SetGroundContact(variant.Contact);
+		studio?.SetGradeStrength(variant.Grade);
+		studio?.SetBounceStrength(variant.Bounce);
 		studio?.SetLighting(hour, variant.Inside, variant.Lamp, variant.Distance);
 		ApplyParameters(_materials, shot.Variant.Params, _saved);
 

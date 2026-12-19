@@ -4,18 +4,22 @@ Godot 4.7 **.NET** project that explores a **Genshin Impact–inspired** charact
 
 The shader stack is **opt-in** and **data-driven**. Character shading lives in `CharacterLook` / `ToonPreset` resources. Nodes that use `ApplyCharacterLook.cs` bind albedo from the imported mesh and apply the first matching slot. Models without that script keep their original materials.
 
+The [reference guide](docs/references.md) lists the sources and their limits. The [decision log](docs/decisions.md) explains the choices behind the current shader and which earlier approaches remain available for comparison. Both documents are in Brazilian Portuguese.
+
 ## Current state
 
 | Piece | Status |
 | --- | --- |
 | Main scene | `scenes/main.tscn` — day sky, grass ground, glow, camera, character lineup |
-| Outdoor reference | [Coastal garden](scenes/raiden_outdoor.tscn) — Raiden in daylight and at sunset |
+| Outdoor reference | [Coastal garden](scenes/raiden_outdoor.tscn) — Raiden with a day/night cycle, local lights and a tea room |
+| Indirect light | Sky, floor and lantern color on shaded surfaces. Press **Q** for the P4.2 comparison. |
+| Color grade | Adaptive HDR finishing in the garden and studio. Press **G** to isolate its effect. |
 | Demo characters | Raiden, Ayaka, Ganyu under `assets/` (lineup in `Characters`) |
 | Look data | `looks/{raiden_shogun,ayaka,ganyu}.tres` + shared presets under `materials/presets/` |
 | Toon shading | Applied via look tables on each character scene |
 | Shadow ramp | Per-character ramp (`looks/ramps/`) + per-pixel material IDs (`looks/material_id/`) |
 | Outline | Smoothed inverted hull with distance falloff and masked depth edges. Raiden also uses light-sensitive widths and one-sided contact lines. |
-| Shadows | Orthogonal directional map, 8192 atlas, Ultra PCF |
+| Shadows | 8192 directional atlas, filtered local shadow maps and sole contact in both Raiden previews |
 | Anti-aliasing | MSAA 4x + FXAA |
 | Window | 1280×720, stretch `expand`, camera reframes on resize |
 
@@ -36,7 +40,7 @@ Build the .NET project, open [raiden_outdoor.tscn](scenes/raiden_outdoor.tscn) a
 
 In both the garden and studio, **5** frames the [palm and grip](screenshots/lookdev/raiden_outdoor_palm_ramp.png), **6** the [whole sword](screenshots/lookdev/raiden_outdoor_sword_ramp.png) and **7** the [guard](screenshots/lookdev/raiden_outdoor_guard_ramp.png). Each pauses rotation and restores the starting pose while retaining the light. These views are opt-in for captures. Use the same suffixes with `raiden_studio` for the studio.
 
-Press **E** to switch the sky, sea, fog and key light together. Press **T** to cycle through partial cover, full cover and open sky. Compare P4.0 with P3.9 using **P**, P3.8 using **J**, P3.7 using **M**, P3.6 using **N**, P3.5 using **V**, P3.4 using **B**, P3.3 using **C**, P3.2 using **O**, P3.1 using **H**, P2 using **F**, P1 using **L** or P0 using **D**. Press the same key again to return to P4.0. Drag with the left mouse button to orbit, use the arrows to move the sun and press **Space** to rotate Raiden. Keys 1–3 keep the current light direction. **R** restores the starting pose, camera and daylight.
+Press **K** for night, **X** to inspect the feet and **S** and **A** to toggle local shadows and ground contact. **G** toggles color grading. Press **E** to switch the sky, sea, fog and key light together. Press **T** to cycle through partial cover, full cover and open sky. Compare P4.0 with P3.9 using **P**, P3.8 using **J**, P3.7 using **M**, P3.6 using **N**, P3.5 using **V**, P3.4 using **B**, P3.3 using **C**, P3.2 using **O**, P3.1 using **H**, P2 using **F**, P1 using **L** or P0 using **D**. Press the same key again to return to P4.0. Drag with the left mouse button to orbit, use the arrows to move the sun and press **Space** to rotate Raiden. Keys 1–3 keep the current light direction. **R** restores the starting pose, camera and daylight.
 
 The P2 fill samples the procedural sky and grass colour. The water, blossoms and grass stay still so each comparison has the same background. The garden is a visual reference with no gameplay collision.
 
@@ -66,6 +70,16 @@ Open [raiden_studio.tscn](scenes/raiden_studio.tscn) and press **F6**. F5 keeps 
 | K | Switch between midnight and noon |
 | I | Enter or leave the open-front tea room |
 | U | Toggle the nearby paper lantern manually until reset |
+| X | Frame both shoes and pause the turntable |
+| / | Frame the eyes and pause the turntable |
+| . | Toggle P4.4 eye parallax at the current camera angle |
+| S | Toggle local shadow maps |
+| A | Toggle ground contact under both shoes |
+| Q | Toggle P4.3 indirect light without changing the time or camera |
+| , | Toggle P4.3.3 angular facial shading to compare with P4.3.2 |
+| W | Switch back to P4.3.1 cheeks and nose, keeping the angular setting for when W is pressed again |
+| Z | Toggle the side-light contour and return to P4.3 when off |
+| G | Toggle P4.1 color grading at the current hour and camera angle |
 | P | Compare the character against P3.9 under the same key and scenery |
 | J | Compare P4.0 with [P3.8](screenshots/lookdev/raiden_studio_face_p38.png) at the same camera, light and cover |
 | M | Compare P4.0 with [P3.7](screenshots/lookdev/raiden_studio_p37.png) at the same camera, light and cover |
@@ -78,7 +92,7 @@ Open [raiden_studio.tscn](scenes/raiden_studio.tscn) and press **F6**. F5 keeps 
 | F | Compare P4.0 with [P2](screenshots/lookdev/raiden_studio_face_p2.png) at the same camera and light |
 | L | Compare P4.0 with [P1](screenshots/lookdev/raiden_studio_face_p1.png) at the same camera and light |
 | D | Compare P4.0 with [P0](screenshots/lookdev/raiden_studio_face_p0.png) |
-| R | Restore the initial camera, lighting, pose and P4.0 with open sky and automatic lighting |
+| R | Restore the initial camera, lighting, pose and P4.4 with eye parallax, facial shading, indirect light, shadows, contact, full grading and automatic lighting |
 
 The first four views run by default in `LookdevSweep`. Choose the other views by name. Build the C# project and import assets before running from the CLI.
 
@@ -93,7 +107,134 @@ python3 tools/check_raiden_studio.py
 
 The test samples fixed regions at 1280×720 for both irises, bangs, sleeve, skin and the gold clasp. It verifies that the rim follows the light across the head, the iris stays stable, and sunset fill changes the shaded cheek more than the lit one. Use `raiden_studio`, `raiden_studio_face`, `raiden_studio_full` and `raiden_studio_back` to select views. Run `legacy` and `stone` in the main scene, which owns the procedural sky and ground.
 
-Regenerate diagnostics made before the compositor toggle fix. Neutral captures and `nocomp` now switch off the depth compositor while the material hull remains active. `check_band_separation.py` requires the matching `shade` capture to identify lit and shadowed samples independently of their final brightness.
+Regenerate diagnostics made before the compositor toggle fix. Neutral captures bypass the entire depth compositor. The `nocomp` variants disable its lines while retaining the grade. Both keep the material hull active. `check_band_separation.py` requires the matching `shade` capture to identify lit and shadowed samples independently of their final brightness.
+
+### Raiden's eye parallax (P4.4)
+
+In the studio or garden press **/** to frame the eyes. Drag horizontally or vertically with the left mouse button, then press **period** to compare with P4.3.3 at the same angle. The sidebar has **Olhos** and **P4.4 · Paralaxe dos olhos**. Press **R** to reset.
+
+| Camera | P4.3.3 | P4.4 | Layer diagnostic |
+| --- | --- | --- | --- |
+| Frontal | [Before](screenshots/lookdev/raiden_studio_eyes_p433.png) | [After](screenshots/lookdev/raiden_studio_eyes_ramp.png) | [View 28](screenshots/lookdev/raiden_studio_eyes_dbg_eyes.png) |
+| +45° | [Before](screenshots/lookdev/raiden_studio_eyes_45_p433.png) | [After](screenshots/lookdev/raiden_studio_eyes_45_ramp.png) | [View 28](screenshots/lookdev/raiden_studio_eyes_45_dbg_eyes.png) |
+
+Only Raiden's Iris slot enables `EyeParallax`. The [shader](shaders/genshin_toon.gdshader) shifts the existing pupil and two reflections along each iris plane as the camera turns. The effect fades near profile. The UV regions, disk normals and close-up framing assume the supplied mesh and static pose. See the [decision and limitations](docs/decisions.md#p44).
+
+View 28 shows the iris in red, pupil in green and reflections in blue. The `eyes*` sweep varies camera yaw and pitch. The `side_sun` shot keeps the +25° camera and changes the sun. The test expects 1280 × 720.
+
+```bash
+"$GODOT" --path . res://scenes/raiden_studio.tscn -- --lookdev '--lookdev-framings=raiden_studio_eyes*' --lookdev-variants=ramp,p433,dbg_eyes,dbg_eyes_p433
+python3 tools/check_eye_parallax.py
+```
+
+### Raiden's angular facial shadow (P4.3.3)
+
+Press **2** in the studio. Set **Sol — Elevação** to 35° and **Sol relativo ao rosto** to 67°, 90° or 115°. The second slider follows the turntable. Zero lights the face from the front and positive angles light the right side of the frontal image. Press **comma** or toggle **P4.3.3 · Sombra angular** to compare with P4.3.2 in either preview. **W** and **Z** still select the earlier shapes. **R** restores production.
+
+| Head-relative azimuth | P4.3.2 | P4.3.3 |
+| --- | --- | --- |
+| 67° | [Previous cheek](screenshots/lookdev/raiden_studio_angle_67_p432.png) | [Nose shadow and open cheek](screenshots/lookdev/raiden_studio_angle_67_ramp.png) |
+| 90° | [Central cut](screenshots/lookdev/raiden_studio_angle_90_p432.png) | [Light below the eye](screenshots/lookdev/raiden_studio_angle_90_ramp.png) |
+| 115° | [Lit cheek](screenshots/lookdev/raiden_studio_angle_115_p432.png) | [Backlit face](screenshots/lookdev/raiden_studio_angle_115_ramp.png) |
+
+Only Raiden enables `AngularFaceShadow`. The alpha channel of `raiden_face_light.png` stores a full turn from front to back in her UV layout. The shader mirrors it by light side and compares against `clamp((1 - dot_f) / 2, 0.03, 0.97)` with a logistic slope of 100. The projected neck shares the lookup. The fixed albedo highlight and height-dependent underside remain. Run `python3 tools/generate_raiden_details.py` and reimport to rebuild the map.
+
+The [Butteruni viewer](https://butteruni.github.io/2026/09/27/genshin-rendering-analysis/) and its [WebGL shader](https://butteruni.github.io/peanut/shaders.js) informed the angular response. The four targets approximate landmarks on a different face. They are not measurements of Raiden in the game. On the 35° frontal sweep, 7×7 patches first fell below half light at 78° on the lower cheek, 86° beside the nose, 98° below the eye and 106° on the opposite cheek. The test allows 3° around the respective estimates of 77°, 84°, 100° and 105°.
+
+### Raiden's cheeks and nose (P4.3.2)
+
+Turn off **P4.3.3** first, then press **W** to compare P4.3.2 with P4.3.1. **P4.3.2 · Bochechas e nariz** in the sidebar works in the studio and garden when the P4.3.1 face contour is enabled. **R** restores production.
+
+The cheek threshold follows a gentle arc. The nose affects the central contour in side light, so its shape no longer repeats across the cheek. The painted highlight in the original albedo remains visible. The shader keeps the moving shadow below the tip and omits the extra specular spot.
+
+| Angle | P4.3.1 | P4.3.2 |
+| --- | --- | --- |
+| 60° | [Before](screenshots/lookdev/raiden_studio_turn_60_p431.png) | [Open cheek](screenshots/lookdev/raiden_studio_turn_60_p432.png) |
+| 65° | ![Previous cut](screenshots/lookdev/raiden_studio_turn_65_p431.png) | ![Smooth cheek](screenshots/lookdev/raiden_studio_turn_65_p432.png) |
+| 115° | ![Previous rear sweep](screenshots/lookdev/raiden_studio_turn_115_p431.png) | ![Revised rear sweep](screenshots/lookdev/raiden_studio_turn_115_p432.png) |
+| 120° | [Before](screenshots/lookdev/raiden_studio_turn_120_p431.png) | [Narrower lit edge](screenshots/lookdev/raiden_studio_turn_120_p432.png) |
+
+### Raiden's facial shadow (P4.3.1)
+
+In the studio press **2** for the face, then rotate the sun with the arrow keys. Press **Z** or use **P4.3.1 · Sombra facial** to compare with P4.3 under the same light. The garden shares this control. **R** restores the new shape. The option requires the face relief map introduced in P3.7.
+
+| Light relative to the head | P4.3 | P4.3.1 |
+| --- | --- | --- |
+| 60° | ![Early cheek shadow](screenshots/lookdev/raiden_studio_turn_60_p43.png) | ![Open cheek](screenshots/lookdev/raiden_studio_turn_60_p431.png) |
+| 90° | ![Previous nose outline](screenshots/lookdev/raiden_studio_turn_90_p43.png) | ![Central cut](screenshots/lookdev/raiden_studio_turn_90_p431.png) |
+| 95° | ![Previous cutoff](screenshots/lookdev/raiden_studio_turn_95_p43.png) | ![Held side light](screenshots/lookdev/raiden_studio_turn_95_p431.png) |
+
+In P4.3.1 and P4.3.2 the shader reads the painted cheek threshold as the sun approaches the side, holds a central contour from 80° to 100°, then reads the opposite cheek in reverse as the sun moves behind the head. The ramp follows the same boundary. Sun elevation still shapes the nose tip and the area under the jaw. The projected neck uses the same face UVs. These angles and the nose profile are artistic choices for Raiden's supplied pose and UVs. Only her look enables `FaceBands`, including in the lineup. The older lookdev variants retain their individual feature switches.
+
+The older `turn_*` sweep holds elevation at 24° with positive angles lighting screen left. The frontal `angle_*` sweep uses the viewer convention and covers 55° through 125° in 1° increments at 35° elevation. The test measures cheek brightness in view 3, the motion of the nose boundary and both irises in the final color.
+
+```bash
+"$GODOT" --path . res://scenes/raiden_studio.tscn -- --lookdev '--lookdev-framings=raiden_studio_turn_*' --lookdev-variants=ramp,p432,p431,p43,shade,shade_p432,shade_p431,shade_p43,dbg_face_relief
+"$GODOT" --path . res://scenes/raiden_studio.tscn -- --lookdev '--lookdev-framings=raiden_studio_angle_*' --lookdev-variants=shade
+python3 tools/check_face_bands.py
+```
+
+### Indirect light (P4.3)
+
+Press **Q** in either Raiden preview to compare with P4.2. Try **I** for the tea room or **K** for midnight, then move the lantern with **Distância lateral**. In **Shader & Lookdev**, **P4.3 · Luz indireta** remembers the chosen strength (0–200%) across toggles. **R** restores 100%. View **27** shows the added diffuse light at 4× before albedo and grading. The background remains visible.
+
+| View | P4.2 | P4.3 | Indirect ×4 |
+| --- | --- | --- | --- |
+| Garden | ![Before](screenshots/lookdev/raiden_outdoor_bust_p42.png) | ![Daylight](screenshots/lookdev/raiden_outdoor_bust_ramp.png) | ![Sky and ground](screenshots/lookdev/raiden_outdoor_bust_dbg_bounce.png) |
+| Tea room | ![Before](screenshots/lookdev/raiden_studio_face_interior_p42.png) | ![Warm fill](screenshots/lookdev/raiden_studio_face_interior.png) | ![Wood and paper](screenshots/lookdev/raiden_studio_face_interior_bounce.png) |
+| Midnight | ![Before](screenshots/lookdev/raiden_outdoor_bust_night_p42.png) | ![Near lantern](screenshots/lookdev/raiden_outdoor_bust_night.png) | ![Lantern spill](screenshots/lookdev/raiden_outdoor_bust_night_bounce.png) |
+
+The shader estimates reflected light from world-space normals and height. The studio uses its backdrop. The garden mixes the three central flagstones with 28% lawn in linear RGB. Entering the tea room gradually replaces the outdoor colors with paper and wooden boards. The lantern contribution falls off with distance to the floor below the surface. Cloth receives a broad transition independent of painted folds. Face and neck share an orientation weight to keep their seam stable.
+
+This approximation assumes the preview turntable and a floor at Y = 0. It traces no secondary rays and does not sample arbitrary nearby geometry. The lineup defaults to zero strength. Older material comparisons share the scene's indirect light where scene lighting is enabled. Use the `*_p42` variants below to isolate this stage.
+
+```bash
+"$GODOT" --path . res://scenes/raiden_studio.tscn -- --lookdev --lookdev-framings=raiden_studio_face --lookdev-variants=ramp,p42,bounce_half,sunset,sunset_p42,interior,interior_p42,night,night_p42,dbg_bounce,interior_bounce,night_bounce,night_bounce_far,shade,shade_p42
+"$GODOT" --path . res://scenes/raiden_outdoor.tscn -- --lookdev --lookdev-framings=raiden_outdoor_bust --lookdev-variants=ramp,p42,night,night_p42,dbg_bounce,interior_bounce,night_bounce,night_bounce_far,shade,shade_p42
+python3 tools/check_indirect_light.py
+timeout -s INT 60 "$GODOT" --path . --fixed-fps 60 -s res://tools/godot/check_lighting_cycle.gd
+```
+
+### Local shadows and ground contact (P4.2)
+
+In the studio or garden, press **X** to inspect the feet, then **K** for night or **I** for the tea room. **S** controls the lantern shadows. **A** controls the contact under the soles. Turn both off to compare with P4.1 at the same hour. **R** restores both. Move the paper lantern with **Distância lateral** to change the shadow direction and reach.
+
+| Scene | P4.1 | P4.2 |
+| --- | --- | --- |
+| Garden at night | ![Old path](screenshots/lookdev/raiden_outdoor_feet_night_p41.png) | ![Shadow on stone](screenshots/lookdev/raiden_outdoor_feet_night.png) |
+| Tea room | ![Old floor](screenshots/lookdev/raiden_studio_feet_interior_p41.png) | ![Shadow on wood](screenshots/lookdev/raiden_studio_feet_interior.png) |
+
+The movable lantern casts a shadow from the character onto the scene. A matching unshadowed fill illuminates the character separately to keep the painted fringe, face and neck stable. Both follow the same position, energy and range. The three stone lanterns exclude their closed housings from their shadow maps. The preview reserves visual layer 3 for those housings and 4 for character lighting. Layer 2 still supplies the outline mask.
+
+[Ground contact](shaders/ground_contact.gdshaderinc) uses distances to the two soles measured in the supplied static pose. The rear heel gets a softer contact than the toe. The floor materials use the inverse character transform so the contact follows the turntable and disappears when the model is hidden. Animated foot bones and other poses would need updated anchors.
+
+```bash
+"$GODOT" --path . res://scenes/raiden_outdoor.tscn -- --lookdev --lookdev-framings=raiden_outdoor_feet --lookdev-variants=ramp,p41,night,night_p41,night_noshadows,night_nocontact,night_far,night_far_noshadows,interior,interior_p41,interior_noshadows
+"$GODOT" --path . res://scenes/raiden_studio.tscn -- --lookdev --lookdev-framings=raiden_studio_feet,raiden_studio_face --lookdev-variants=ramp,p41,night,night_p41,night_noshadows,night_nocontact,interior,interior_p41,interior_noshadows
+python3 tools/check_ground_shadows.py
+timeout -s INT 60 "$GODOT" --path . --fixed-fps 60 -s res://tools/godot/check_lighting_cycle.gd
+```
+
+### Scene color grade (P4.1)
+
+Press **G** to switch the grade on and off in the studio or garden. The **P4.1 · Cor da cena** control in **Shader & Lookdev** preserves the selected strength across toggles. **R** restores 100%. The material buttons through P4.0 keep the same grade on both sides of each comparison. Choose P4.0 and turn off grading, local shadows, contact and indirect light to see the original P4.0 output. The lineup and diagnostic views bypass grading.
+
+| View | P4.0 | P4.1 |
+| --- | --- | --- |
+| Garden | ![Original garden](screenshots/lookdev/raiden_outdoor_bust_p40.png) | ![Graded garden](screenshots/lookdev/raiden_outdoor_bust_ramp.png) |
+| Sunset | ![Original face](screenshots/lookdev/raiden_studio_face_sunset_p40.png) | ![Graded face](screenshots/lookdev/raiden_studio_face_sunset.png) |
+| Night | ![Original night](screenshots/lookdev/raiden_outdoor_wide_night_p40.png) | ![Graded night](screenshots/lookdev/raiden_outdoor_wide_night.png) |
+
+[The compositor](shaders/toon_outline.glsl) works in linear HDR after the outlines and before glow. It uses the current light palette for warm highlights and cool shadows, compresses bright colors with a shared RGB scale and preserves strong emissions. The center sample of the character mask protects Raiden from the background vignette and the extra aerial perspective on distant scenery. The latter runs only in the garden.
+
+Render matched 1280×720 frames with the same light direction. The test measures red clipping in a fixed cheek patch, skin and iris response, the paper screens, the lantern core and the distant gate. The clock test also checks the grade toggle and reset.
+
+```bash
+"$GODOT" --path . res://scenes/raiden_studio.tscn -- --lookdev --lookdev-framings=raiden_studio_face --lookdev-variants=ramp,p40,grade_half,sunset,sunset_p40,night,night_p40,interior,interior_p40
+"$GODOT" --path . res://scenes/raiden_outdoor.tscn -- --lookdev --lookdev-framings=raiden_outdoor_wide,raiden_outdoor_bust --lookdev-variants=ramp,p40,sunset,sunset_p40,twilight,twilight_p40,night,night_p40,interior,interior_p40
+python3 tools/check_color_grade.py
+timeout -s INT 60 "$GODOT" --path . --fixed-fps 60 -s res://tools/godot/check_lighting_cycle.gd
+```
 
 ### Raiden environment lighting (P4.0)
 
@@ -103,7 +244,7 @@ In either scene, press **Y** to animate the key and the palette. Drag **Hora do 
 | --- | --- | --- | --- |
 | ![Sunset](screenshots/lookdev/raiden_outdoor_wide_sunset.png) | ![Twilight](screenshots/lookdev/raiden_outdoor_wide_twilight.png) | ![Night](screenshots/lookdev/raiden_outdoor_wide_night.png) | ![Interior](screenshots/lookdev/raiden_outdoor_wide_interior.png) |
 
-The nearby lantern comes on automatically at night and indoors. **U** overrides it until **R** restores automatic lighting. Move the lamp sideways with **Distância lateral**. The garden lanterns have their own schedule. All four local lights use range attenuation without local shadow maps. The room replaces the garden for inspection, and its roof casts a directional shadow sampled by the head probe.
+The nearby lantern comes on automatically at night and indoors. **U** overrides it until **R** restores automatic lighting. Move the lamp sideways with **Distância lateral**. The garden lanterns have their own schedule. All four lanterns use range attenuation and support local shadows. The room replaces the garden for inspection, and its roof casts a directional shadow sampled by the head probe.
 
 The character gets one ambient contribution with a cooler night tint or warmer interior fill. Local diffuse light uses continuous attenuation with a soft peak, a common skin response across the face and neck, and no extra contribution on the iris. The directional light retains control of the shadow bands, rim and highlights. **P** disables the new character fill adjustment and local response while keeping the same environment. Debug 26 isolates the local contribution before albedo.
 
@@ -163,14 +304,14 @@ python3 tools/check_cloth_shadow.py
 
 ### Raiden facial lighting and sun elevation (P3.7)
 
-Press **2** in the studio and move the sun with **↑** and **↓**. Compare the [low sun](screenshots/lookdev/raiden_studio_sun_12_ramp.png) and [high sun](screenshots/lookdev/raiden_studio_sun_72_ramp.png) at the same azimuth. The shadow below the nose deepens and the contact shadow climbs the chin. The far cheek now has a continuous shadow below the eye. Press **4** to check the small highlight in backlight. Choose P3.6 and P3.7 in the sidebar to compare them in either scene.
+Press **2** in the studio and move the sun with **↑** and **↓**. Compare the [low sun](screenshots/lookdev/raiden_studio_sun_12_ramp.png) and [high sun](screenshots/lookdev/raiden_studio_sun_72_ramp.png) at the same azimuth. The shadow below the nose deepens and the contact shadow climbs the chin. Press **4** and toggle **W** to inspect the previous glint in backlight.
 
-[Raiden’s relief map](looks/details/raiden_face_relief.png) uses red for the mirrored cheek threshold, green for the nose highlight and blue for the underside shadow. The last two use fixed face UVs and move in opposite directions with the sun. The projected neck band shares the chin response. Full cover suppresses the direct response and retains a faint glint. The irises keep their own lighting. Only Raiden uses this map, which is tuned to the supplied UVs and static pose.
+[Raiden’s relief map](looks/details/raiden_face_relief.png) stores the P4.3.2 cheek threshold in red and the P4.3.1 threshold in alpha. [P4.3.3](docs/decisions.md#p433) reads its angular threshold from the alpha channel of [the face lighting map](looks/details/raiden_face_light.png). The relief map still stores the legacy nose highlight in green and the underside shadow in blue. These last two signals use unmirrored UVs. Keep the texture lossless with alpha border repair off because alpha contains lighting data. Only Raiden uses this map, which is tuned to the supplied UVs and static pose.
 
 Regenerate the map with `python3 tools/generate_raiden_details.py` and reimport it in Godot. [Debug 23](screenshots/lookdev/raiden_studio_sun_72_dbg_face_relief.png) shows the resulting shadow in red, highlight in green and elevation weight in blue. The regression checks seven views at 1280×720.
 
 ```bash
-"$GODOT" --path . res://scenes/raiden_studio.tscn -- --lookdev "--lookdev-framings=raiden_studio_face,raiden_studio_front,raiden_studio_back,raiden_studio_sun_*,raiden_studio_cover" --lookdev-variants=ramp,p36,dbg_face_relief
+"$GODOT" --path . res://scenes/raiden_studio.tscn -- --lookdev "--lookdev-framings=raiden_studio_face,raiden_studio_front,raiden_studio_back,raiden_studio_sun_*,raiden_studio_cover" --lookdev-variants=ramp,p431,p36,dbg_face_relief,dbg_face_relief_p431
 python3 tools/check_face_relief.py
 ```
 
@@ -521,7 +662,7 @@ Pixels whose material ID (ramp row) equals `CharacterLook.MetalMaterialId` (4 = 
 
 ### Face shadow maps (baked)
 
-`looks/face/{raiden,ganyu,ayaka}_face_shadow.png` are baked from the face mesh by `tools/godot/bake_face_map.gd` (contract: lit while `map > face_angle`, `face_angle = 2θ/π` for a light θ from head-forward toward head-right; the left side samples UV mirrored around `FaceMirrorAxis`). Per texel the bake stores the last light angle at which the (ellipsoid-blended) normal still faces the light, so a side light splits the face on the nose line and a front light leaves it lit.
+`tools/godot/bake_face_map.gd` bakes `looks/face/{raiden,ganyu,ayaka}_face_shadow.png` from each face mesh. Each texel stores the last angle at which the ellipsoid-blended normal faces the light. The basic comparison lights a texel while `map > face_angle`, with `face_angle = 2θ/π` for a light θ from head-forward toward head-right. The left side mirrors UVs around `FaceMirrorAxis`. Raiden's P4.3.1 mode remaps this angle and uses a shared central contour near side light. Debug view 6 shows the remapped threshold. Use view 3 to inspect the resulting shadow.
 
 The bake also estimates the **head frame** from the face UVs (posed heads are turned/tilted) and prints it as a `HeadAxes` basis. Raiden's head is turned ~31°, so `scenes/raiden-shogun.tscn` `HeadAxes` carries that basis. Ganyu/Ayaka heads are straight (root frame is fine).
 

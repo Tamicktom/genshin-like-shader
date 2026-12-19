@@ -569,12 +569,16 @@ public partial class ApplyCharacterLook : Node3D
 		BindExtraMap(material, ShaderParams.HairHighlightTex, ShaderParams.UseHairHighlight, resolved.HairHighlightTex);
 
 		DetailMode detail = resolved.DetailTex == null ? DetailMode.Off : resolved.Detail;
+		bool eyeParallax = detail == DetailMode.Iris && resolved.EyeParallax;
+		material.SetShaderParameter(ShaderParams.EyeParallax, eyeParallax);
 		bool faceLight = Look.FaceLightTex != null && (detail is DetailMode.Face or DetailMode.Iris || neckBlend);
 		material.SetShaderParameter(ShaderParams.UseFaceLight, faceLight);
 		if (faceLight && detail != DetailMode.Iris)
 		{
 			material.SetShaderParameter(ShaderParams.FaceLightTex, Look.FaceLightTex);
 			BindExtraMap(material, ShaderParams.FaceReliefTex, ShaderParams.UseFaceRelief, Look.FaceReliefTex);
+			material.SetShaderParameter(ShaderParams.FaceBands, Look.FaceBands);
+			material.SetShaderParameter(ShaderParams.AngularFaceShadow, Look.AngularFaceShadow);
 		}
 		material.SetShaderParameter(ShaderParams.DetailMode, (int)detail);
 		material.SetShaderParameter(ShaderParams.RefinedReflections,
@@ -644,7 +648,7 @@ public partial class ApplyCharacterLook : Node3D
 			material.SetShaderParameter(ShaderParams.UseMaterialIdTex, false);
 		}
 
-		if (resolved.FaceShadowTex != null)
+		if (resolved.FaceShadowTex != null || eyeParallax)
 		{
 			_headAxisMaterials.Add(material);
 		}

@@ -15,6 +15,8 @@ void vertex() {
 	paint = lawn ? 0.0 : UV.x;
 }
 
+#include "res://shaders/ground_contact.gdshaderinc"
+
 void fragment() {
 	vec2 p = world.xz + world.y * vec2(0.6,1.5);
 	vec3 color = pow(clamp(COLOR.rgb,vec3(0.0),vec3(1.0)),vec3(2.2));
@@ -38,7 +40,7 @@ void fragment() {
 		float transmission = smoothstep(0.4, 2.6, world.y) + 0.055 * noise(p * 24.0);
 		color *= mix(vec3(0.48,0.40,0.61),vec3(1.0),transmission);
 	}
-	ALBEDO = color;
+	ALBEDO = color * contact_transmission(world);
 	if (abs(paint-5.0) < 0.5) EMISSION = color * 1.5;
 	if (abs(paint-8.0) < 0.5) EMISSION = color * mix(0.48,0.12,night);
 }

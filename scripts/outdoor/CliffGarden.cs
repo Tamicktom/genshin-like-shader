@@ -5,6 +5,8 @@ using static GardenMesh.Paint;
 /// <summary>Garden-local +X is camera right, -Z points out to sea.</summary>
 internal sealed partial class CliffGarden
 {
+	// Mean paint of the three slabs beneath the turntable, in linear RGB.
+	internal Color PathReflectance { get; private set; }
 	private readonly GardenMesh _mesh = new();
 	private readonly RandomNumberGenerator _rng = new() { Seed = 8327 };
 	private static readonly Vector3 Up = Vector3.Up;
@@ -33,6 +35,9 @@ internal sealed partial class CliffGarden
 		Lantern(root, new Vector3(1.93f, 0, -1.94f), 0.74f);
 		Lantern(root, new Vector3(5.98f, 0, -4.1f), 0.95f);
 		_mesh.Flush(root, "ShrineApproach", material);
+		// Keep the closed stone housings out of their own omni shadow maps.
+		// The directional sun still sees layer 3. Layer 2 is the character mask.
+		root.GetNode<MeshInstance3D>("ShrineApproach").Layers = LightingPreview.HousingLayer;
 		Trees();
 		_mesh.Flush(root, "BlossomGrove", material);
 		Meadow();
@@ -59,6 +64,7 @@ internal sealed partial class CliffGarden
 				float b = Lerp(-w, w, (float)i / count) + R(-0.11f, 0.11f);
 				float h = row == 0 ? 0 : R(-0.012f, 0.004f);
 				Color stone = new Color("c6bdaf").Lerp(new Color("9594a2"), R(0.03f, 0.62f));
+				if (row == 0) PathReflectance += stone.SrgbToLinear() / count;
 				Vector3 p = new(Trail(back) + a, h, back + 0.006f);
 				Vector3 q = new(Trail(back) + b - 0.009f, h, back + 0.006f);
 				Vector3 r = new(Trail(front) + b - 0.009f, h, front - 0.006f);
@@ -126,6 +132,8 @@ internal sealed partial class CliffGarden
 		{
 			Position = pos + Up * (1.073f * s), LightColor = new Color("ffad58"),
 			OmniRange = 2.3f * s, Visible = false,
+			ShadowCasterMask = 1 | LightingPreview.CharacterLightLayer,
+			ShadowBias = 0.025f, ShadowNormalBias = 0.65f, ShadowBlur = 1.15f,
 		});
 		void Slab(float y, float h, float w, float top, Color c)
 			=> _mesh.Block(pos + Up * (y * s), new Vector3(w, h, w) * s, c, top, Stone);

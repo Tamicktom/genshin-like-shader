@@ -14,6 +14,8 @@ public partial class RaidenStudio : Node3D
 	};
 
 	// Off-centre shots for the supplied static pose. Keep them opt-in in sweeps.
+	private LookdevSweep.Framing Feet => new($"{Views[0].Name}_feet", "RaidenShogun", true,
+		0.065f, 0.36f, 1f, 62f, -22f, FocusOffset: new(0.14f, 0f, 0.14f));
 	private LookdevSweep.Framing Palm => new($"{Views[0].Name}_palm", "RaidenShogun", true,
 		0.82f, 0.126f, 1f, -115f, 3f, FocusOffset: new(-0.59f, 0f, 0.435f));
 	private LookdevSweep.Framing Sword => new($"{Views[0].Name}_sword", "RaidenShogun", true,
@@ -28,10 +30,32 @@ public partial class RaidenStudio : Node3D
 	private LookdevSweep.Framing Obi => new($"{Views[0].Name}_obi", "RaidenShogun", true,
 		0.699f, 0.229f, 1f, 15f, -4f, FocusOffset: new(0.106f, 0f, 0.27f));
 
+	// Horizontal forward of the supplied pose before the studio turntable rotates.
+	private const float RestHeadYaw = 31.34f;
+	internal float HeadYaw => RestHeadYaw + _character.RotationDegrees.Y;
+	private LookdevSweep.Framing Eyes => new($"{Views[0].Name}_eyes", "RaidenShogun", true,
+		0.898f, 0.066f, 1f, RestHeadYaw, 9.18f, FocusOffset: new(0.159f, 0f, 0.246f));
+
 	internal IEnumerable<LookdevSweep.Framing> SweepViews(bool includeDetails)
 	{
 		foreach (var view in Views) yield return view;
 		if (!includeDetails) yield break;
+		yield return Eyes;
+		foreach (int yaw in new[] { -60, -45, -25, 25, 45, 60 })
+			yield return Eyes with { Name = $"{Eyes.Name}_{yaw}", YawDegrees = RestHeadYaw + yaw };
+		yield return Eyes with { Name = $"{Eyes.Name}_high", PitchDegrees = -12f };
+		yield return Eyes with { Name = $"{Eyes.Name}_low", PitchDegrees = 28f };
+		yield return Eyes with { Name = $"{Eyes.Name}_side_sun", YawDegrees = RestHeadYaw + 25f, SunYawDegrees = RestHeadYaw + 90f };
+		if (this is not RaidenOutdoor)
+			foreach (int angle in new[] { 0, 45, 60, 65, 70, 75, 80, 90, 95, 100, 105, 110, 115, 120, 135, 150, -90, -120 })
+				yield return Views[1] with { Name = $"raiden_studio_turn_{angle}",
+					SunYawDegrees = RestHeadYaw - angle, SunPitchDegrees = -24f };
+		// Frontal comparison at the reference viewer's 35° elevation.
+		// Positive angles light screen right, opposite to the older turn_* series.
+		if (this is not RaidenOutdoor)
+			for (int angle = 55; angle <= 125; angle++)
+				yield return Views[1] with { Name = $"raiden_studio_angle_{angle}",
+					YawDegrees = RestHeadYaw, SunYawDegrees = RestHeadYaw + angle, SunPitchDegrees = -35f };
 		// Hold framing and azimuth fixed while changing only the sun's elevation.
 		foreach (int elevation in new[] { 12, 42, 72 })
 			yield return Views[1] with { Name = $"{Views[0].Name}_sun_{elevation}",
@@ -43,6 +67,7 @@ public partial class RaidenStudio : Node3D
 		foreach (var (side, yaw) in new[] { ("r", 100f), ("l", -100f) })
 			yield return new LookdevSweep.Framing($"{Views[0].Name}_cover_neck_{side}",
 				"face:RaidenShogun", true, 0.905f, 0.20f, 1f, yaw, 0f, Cover: 2);
+		yield return Feet;
 		yield return Palm;
 		yield return Sword;
 		yield return Guard;
@@ -73,6 +98,111 @@ public partial class RaidenStudio : Node3D
 	public float LampDistance { get; private set; } = 1.15f;
 	protected float Night => Mathf.SmoothStep(6f, 9f, Mathf.Abs(Hour - 12f));
 	protected float SunsetWeight => Mathf.SmoothStep(2f, 6f, Mathf.Abs(Hour - 12f));
+	// Finishing is independent of material versions so both sides of an A/B
+	// see the same display transform. The lineup has no grade.
+	public bool GradeEnabled { get; set; } = true;
+	public float GradeStrength { get; private set; } = 1f;
+	internal bool DiagnosticView { get; set; }
+	internal ToonOutlineCompositorEffect.Grade ColorGrade => new(
+		GradeEnabled && !DiagnosticView ? GradeStrength : 0f,
+		SunsetWeight, Night, Inside, this is RaidenOutdoor && !Inside);
+
+	public void SetGradeStrength(float value) => GradeStrength = Mathf.Clamp(value, 0f, 1f);
+
+	public bool LocalShadows => _preview.Lamp.ShadowEnabled;
+	public bool GroundContact { get; private set; } = true;
+	protected readonly List<ShaderMaterial> FloorMaterials = new();
+	private Transform3D _lastPose;
+	private bool _contactVisible;
+
+	public virtual void SetLocalShadows(bool enabled) => _preview.Lamp.ShadowEnabled = enabled;
+
+	public void SetGroundContact(bool enabled)
+	{
+		GroundContact = enabled;
+		UpdateContact();
+	}
+
+	private void UpdateContact()
+	{
+		bool visible = GroundContact && _character.IsVisibleInTree();
+		Transform3D pose = _character.GlobalTransform;
+		if (visible == _contactVisible && pose == _lastPose) return;
+		_lastPose = pose;
+		_contactVisible = visible;
+		Transform3D inverse = pose.AffineInverse();
+		foreach (var material in FloorMaterials)
+		{
+			material.SetShaderParameter("contact_from_world", inverse);
+			material.SetShaderParameter("ground_contact", visible);
+		}
+	}
+
+	public bool FaceBands { get; private set; }
+	public bool SmoothCheeks { get; private set; }
+
+	public bool AngularFaceShadow { get; private set; }
+	private readonly List<ShaderMaterial> _irisMaterials = new();
+	public bool EyeParallax { get; private set; }
+
+	public void SetEyeParallax(bool enabled)
+	{
+		EyeParallax = enabled && _irisMaterials.Count > 0;
+		foreach (ShaderMaterial material in _irisMaterials)
+			material.SetShaderParameter(ShaderParams.EyeParallax, EyeParallax);
+	}
+
+	public void SetAngularFaceShadow(bool enabled)
+	{
+		AngularFaceShadow = enabled && _character.Look.AngularFaceShadow;
+		foreach (ShaderMaterial material in _materials)
+			material.SetShaderParameter(ShaderParams.AngularFaceShadow, AngularFaceShadow);
+	}
+
+	public void SetSmoothCheeks(bool enabled)
+	{
+		SmoothCheeks = enabled;
+		foreach (ShaderMaterial material in _materials)
+			material.SetShaderParameter(ShaderParams.LegacyFaceRelief, !enabled);
+	}
+
+	public void SetFaceBands(bool enabled)
+	{
+		FaceBands = enabled && _character.Look.FaceBands;
+		foreach (ShaderMaterial material in _materials)
+			material.SetShaderParameter(ShaderParams.FaceBands, FaceBands);
+	}
+
+	// The scene owns the indirect sources independently of the material A/Bs.
+	public bool BounceEnabled { get; set; } = true;
+	public float BounceStrength { get; private set; } = 1f;
+	public void SetBounceStrength(float strength) => BounceStrength = Mathf.Clamp(strength, 0f, 2f);
+
+	protected virtual Color FloorReflectance => _paper.GetShaderParameter("lower").AsColor().SrgbToLinear();
+	private float _roomWeight;
+	private (float Strength, Color Floor, float Room, Vector4 Lamp)? _lastBounce;
+
+	private void UpdateBounce()
+	{
+		float strength = BounceEnabled ? BounceStrength : 0f;
+		Color floor = FloorReflectance.Lerp(LightingPreview.FloorReflectance, _roomWeight);
+		Vector3 pos = _preview.Lamp.GlobalPosition;
+		Vector4 lamp = new(pos.X, pos.Y, pos.Z, LampPower);
+		var state = (strength, floor, _roomWeight, lamp);
+		if (_lastBounce == state) return;
+		_lastBounce = state;
+
+		Color paper = LightingPreview.ScreenPaper.SrgbToLinear().Lerp(Colors.White, 0.22f);
+		Vector4 screen = new(paper.R, paper.G, paper.B, _roomWeight);
+		foreach (ShaderMaterial material in _materials)
+		{
+			material.SetShaderParameter(ShaderParams.BounceStrength, strength);
+			material.SetShaderParameter(ShaderParams.BounceFloor, new Vector3(floor.R, floor.G, floor.B));
+			material.SetShaderParameter(ShaderParams.BounceScreen, screen);
+			material.SetShaderParameter(ShaderParams.BounceLamp, lamp);
+		}
+	}
+
 	public int LightingVersion => _version;
 	public bool ClothShadowEnabled => _version >= 10;
 	public float ClothShadowStrength { get; private set; } = 1f;
@@ -127,8 +257,18 @@ public partial class RaidenStudio : Node3D
 		CaptureDay();
 		_day = new Palette(_paper?.GetShaderParameter("upper").AsColor() ?? default,
 			_paper?.GetShaderParameter("lower").AsColor() ?? default, Sun.LightColor, Sun.LightEnergy);
-		_preview = new LightingPreview(this);
+		_preview = new LightingPreview(this, _character);
+		FloorMaterials.Add(_preview.FloorMaterial);
+		RenderingServer.FramePreDraw += UpdateContact;
 		LookdevSweep.CollectToonMaterials(_character, _materials);
+		foreach (ShaderMaterial material in _materials)
+			if (material.GetShaderParameter(ShaderParams.EyeParallax).AsBool())
+				_irisMaterials.Add(material);
+		Color light = _preview.Lamp.LightColor.SrgbToLinear();
+		Vector4 lampColor = new(light.R, light.G, light.B, _preview.Lamp.OmniRange);
+		foreach (var material in _materials)
+			material.SetShaderParameter(ShaderParams.BounceLampColor, lampColor);
+		RenderingServer.FramePreDraw += UpdateBounce;
 		_initialSun = Sun.RotationDegrees;
 		ResetStudio();
 
@@ -137,9 +277,25 @@ public partial class RaidenStudio : Node3D
 		SetProcessUnhandledInput(interactive);
 	}
 
+	public override void _ExitTree()
+	{
+		RenderingServer.FramePreDraw -= UpdateContact;
+		RenderingServer.FramePreDraw -= UpdateBounce;
+	}
+
 	private void ResetStudio()
 	{
 		if (_version != Production) SetVersion(Production);
+		SetFaceBands(true);
+		SetSmoothCheeks(true);
+		SetAngularFaceShadow(true);
+		SetEyeParallax(true);
+		BounceEnabled = true;
+		SetBounceStrength(1f);
+		GradeEnabled = true;
+		SetGradeStrength(1f);
+		SetLocalShadows(true);
+		SetGroundContact(true);
 		SetClothShadowStrength(1f);
 		SetLighting(12f);
 		SetCover(0);
@@ -160,6 +316,7 @@ public partial class RaidenStudio : Node3D
 	protected virtual void CaptureDay()
 	{
 		_paper = (ShaderMaterial)((BoxMesh)GetNode<MeshInstance3D>("Ground").Mesh).Material;
+		FloorMaterials.Add(_paper);
 	}
 
 	// The same anchors work on both sides of midnight. Presets and captures
@@ -170,6 +327,7 @@ public partial class RaidenStudio : Node3D
 	internal void SetLighting(float hour, bool inside = false, bool? lamp = null, float distance = 1.15f)
 	{
 		Inside = inside;
+		_roomWeight = inside ? 1f : 0f; // reset and lookdev cuts settle immediately
 		_lampOverride = lamp;
 		LampDistance = distance;
 		SetHour(hour);
@@ -267,6 +425,9 @@ public partial class RaidenStudio : Node3D
 	public override void _Process(double delta)
 	{
 		if (Cycling) AdvanceClock((float)delta);
+		float room = Inside ? 1f : 0f;
+		_roomWeight = Mathf.Lerp(_roomWeight, room, 1f - Mathf.Exp(-9f * (float)delta));
+		if (Mathf.Abs(room - _roomWeight) < 0.001f) _roomWeight = room;
 		Vector2 input = Input.GetVector("ui_left", "ui_right", "ui_down", "ui_up");
 		if (input == Vector2.Zero)
 			return;
@@ -312,6 +473,8 @@ public partial class RaidenStudio : Node3D
 			case 7: InspectDetail(Braid); break;
 			case 8: InspectDetail(Profile); break;
 			case 9: InspectDetail(Obi); break;
+			case 10: InspectDetail(Feet); break;
+			case 11: InspectDetail(Eyes); break;
 		}
 	}
 
@@ -331,11 +494,21 @@ public partial class RaidenStudio : Node3D
 				case Key.Key8: SelectView(7); break;
 				case Key.Key9: SelectView(8); break;
 				case Key.Key0: SelectView(9); break;
+				case Key.X: SelectView(10); break;
+				case Key.Slash: SelectView(11); break;
+				case Key.Period when _version >= 1: SetEyeParallax(!EyeParallax); break;
+				case Key.S: SetLocalShadows(!LocalShadows); break;
+				case Key.A: SetGroundContact(!GroundContact); break;
 				case Key.E: SetSunsetMode(!IsSunset); break;
 				case Key.K: SetHour(Hour == 0f || Hour == 24f ? 12f : 0f); break;
 				case Key.Y: Cycling = !Cycling; break;
 				case Key.I: SetInterior(!Inside); break;
 				case Key.U: SetLamp(!LampOn); break;
+				case Key.Q: BounceEnabled = !BounceEnabled; break;
+				case Key.Z: SetFaceBands(!FaceBands); break;
+				case Key.Comma when FaceBands && SmoothCheeks && _version >= 9: SetAngularFaceShadow(!AngularFaceShadow); break;
+				case Key.W when FaceBands && _version >= 9: SetSmoothCheeks(!SmoothCheeks); break;
+				case Key.G: GradeEnabled = !GradeEnabled; break;
 				case Key.P: SetVersion(_version == 11 ? Production : 11); break;
 				case Key.D: SetVersion(_version == 0 ? Production : 0); break;
 				case Key.L: SetVersion(_version == 1 ? Production : 1); break;

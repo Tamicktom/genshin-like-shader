@@ -99,6 +99,7 @@ MaterialIdTex = ExtResource("21_id_hair")
 [sub_resource type="Resource" id="slot_iris"]
 script = ExtResource("2_slot")
 SlotName = "Iris"
+EyeParallax = true
 Detail = 2
 DetailTex = ExtResource("detail_head")
 SourceMaterialName = "material_4"
@@ -178,6 +179,8 @@ FallbackPreset = ExtResource("9_cloth")
 HeadShadowStrength = 1.0
 FaceLightTex = ExtResource("face_light")
 FaceReliefTex = ExtResource("face_relief")
+FaceBands = true
+AngularFaceShadow = true
 ShadowRampTex = ExtResource("20_ramp")
 RampRowCount = 8
 MetalMatcapTex = ExtResource("40_matcap")

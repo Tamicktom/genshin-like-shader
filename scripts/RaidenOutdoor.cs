@@ -31,7 +31,20 @@ public partial class RaidenOutdoor : RaidenStudio
 		_mist = _environment.FogLightColor;
 		_garden = GetNode<OutdoorGarden>("Garden");
 		_lawn = (ShaderMaterial)((PlaneMesh)GetNode<MeshInstance3D>("Ground").Mesh).Material;
+		FloorMaterials.Add(_lawn);
+		FloorMaterials.Add(_garden.FloorMaterial);
 	}
+
+	public override void SetLocalShadows(bool enabled)
+	{
+		base.SetLocalShadows(enabled);
+		_garden.SetShadows(enabled);
+	}
+
+	// The path occupies most of the lower hemisphere. Keep a small contribution
+	// from the adjacent lawn, including lookdev albedo overrides.
+	protected override Color FloorReflectance => _garden.PathReflectance.Lerp(
+		_lawn.GetShaderParameter(ShaderParams.AlbedoColor).AsColor().SrgbToLinear(), 0.28f);
 
 	protected override void ApplyPalette()
 	{

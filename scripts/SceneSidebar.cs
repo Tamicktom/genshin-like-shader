@@ -56,6 +56,8 @@ public partial class SceneSidebar : CanvasLayer
 		"8 • Trança",
 		"9 • Perfil",
 		"0 • Obi",
+		"X • Pés",
+		"/ • Olhos",
 	};
 
 	private static readonly string[] StudioViewLabels =
@@ -70,6 +72,8 @@ public partial class SceneSidebar : CanvasLayer
 		"8 • Trança",
 		"9 • Perfil",
 		"0 • Obi",
+		"X • Pés",
+		"/ • Olhos",
 	};
 
 	private static readonly (string Label, int Value)[] DebugViews =
@@ -101,6 +105,8 @@ public partial class SceneSidebar : CanvasLayer
 		("Sombra da roupa (24)", 24),
 		("Mechas e ouro (25)", 25),
 		("Luz local (26)", 26),
+		("Luz indireta ×4 (27)", 27),
+		("Camadas dos olhos (28)", 28),
 	};
 
 	private const float SidebarWidth = 284f;
@@ -119,6 +125,8 @@ public partial class SceneSidebar : CanvasLayer
 	private Button _openButton;
 	private readonly List<(string Path, Button Button)> _sceneButtons = new();
 	private GridContainer _cameraGrid;
+	private HSlider _faceYawSlider;
+	private Label _faceYawValue;
 	private HSlider _sunYawSlider;
 	private Label _sunYawValue;
 	private HSlider _sunPitchSlider;
@@ -126,6 +134,7 @@ public partial class SceneSidebar : CanvasLayer
 	private HSlider _sunEnergySlider;
 	private Label _sunEnergyValue;
 	private VBoxContainer _timeControls;
+	private CheckButton _localShadowsToggle, _groundContactToggle;
 	private CheckButton _sunsetToggle, _cycleToggle, _interiorToggle, _lampToggle;
 	private HSlider _hourSlider, _distanceSlider;
 	private Label _hourValue, _distanceValue;
@@ -137,6 +146,16 @@ public partial class SceneSidebar : CanvasLayer
 	private VBoxContainer _characterToggleSection;
 	private HBoxContainer _characterToggleRow;
 	private VBoxContainer _lightingModeBox;
+	private CheckButton _bounceToggle;
+	private CheckButton _faceBandsToggle;
+	private CheckButton _angularFaceToggle;
+	private CheckButton _eyeParallaxToggle;
+	private CheckButton _smoothCheeksToggle;
+	private HSlider _bounceSlider;
+	private Label _bounceValue;
+	private CheckButton _gradeToggle;
+	private HSlider _gradeSlider;
+	private Label _gradeValue;
 	private HSlider _clothShadowSlider;
 	private Label _clothShadowValue;
 	private readonly Dictionary<int, Button> _lightingModeButtons = new();
@@ -389,6 +408,7 @@ public partial class SceneSidebar : CanvasLayer
 					_compositorEffect = outline;
 					// Reset shared compositor resource to clean production defaults on scene switch.
 					_compositorEffect.Enabled = true;
+					_compositorEffect.DrawOutlines = true;
 					_compositorEffect.DebugMode = ToonOutlineCompositorEffect.OutlineDebugMode.Final;
 					break;
 				}
@@ -575,7 +595,7 @@ public partial class SceneSidebar : CanvasLayer
 	{
 		if (_compositorEffect != null && GodotObject.IsInstanceValid(_compositorEffect))
 		{
-			_compositorEffect.Enabled = enabled;
+			_compositorEffect.DrawOutlines = enabled;
 		}
 	}
 
@@ -606,6 +626,7 @@ public partial class SceneSidebar : CanvasLayer
 	private void SetDebugView(int viewIndex)
 	{
 		_debugView = viewIndex;
+		if (_studio != null) _studio.DiagnosticView = viewIndex != 0;
 		foreach (ShaderMaterial mat in _toonMaterials)
 		{
 			if (mat != null && GodotObject.IsInstanceValid(mat))
@@ -859,6 +880,14 @@ public partial class SceneSidebar : CanvasLayer
 
 		_timeControls = new VBoxContainer();
 		lightBody.AddChild(_timeControls);
+		(_faceYawSlider, _faceYawValue) = AddSliderRow(_timeControls, "Sol relativo ao rosto", -180f, 180f, 1f, value =>
+		{
+			if (_syncingUi || _studio == null || _sun == null) return;
+			Vector3 rot = _sun.RotationDegrees;
+			rot.Y = WrapAngle(_studio.HeadYaw + (float)value);
+			_sun.RotationDegrees = rot;
+		});
+		_faceYawSlider.Name = "FaceSunYaw";
 		(_hourSlider, _hourValue) = AddSliderRow(_timeControls, "Hora do dia", 0f, 24f, 0.05f, value =>
 		{
 			if (!_syncingUi) _studio?.SetHour((float)value);
@@ -878,6 +907,14 @@ public partial class SceneSidebar : CanvasLayer
 		(_distanceSlider, _distanceValue) = AddSliderRow(_timeControls, "Distância lateral", 0.85f, 4f, 0.05f, value =>
 		{
 			if (!_syncingUi) _studio?.SetLampDistance((float)value);
+		});
+		_localShadowsToggle = AddToggleRow(_timeControls, "Sombras locais (S)", pressed =>
+		{
+			if (!_syncingUi) _studio?.SetLocalShadows(pressed);
+		});
+		_groundContactToggle = AddToggleRow(_timeControls, "Contato dos pés (A)", pressed =>
+		{
+			if (!_syncingUi) _studio?.SetGroundContact(pressed);
 		});
 		_sunsetToggle = AddToggleRow(_timeControls, "Pôr do Sol (E)", pressed =>
 		{
@@ -944,6 +981,39 @@ public partial class SceneSidebar : CanvasLayer
 		_lightingModeBox = new VBoxContainer();
 		_lightingModeBox.AddThemeConstantOverride("separation", 4);
 		shaderBody.AddChild(_lightingModeBox);
+
+		_eyeParallaxToggle = AddToggleRow(_lightingModeBox, "P4.4 · Paralaxe dos olhos (.)", pressed =>
+		{
+			if (!_syncingUi) _studio?.SetEyeParallax(pressed);
+		});
+		_angularFaceToggle = AddToggleRow(_lightingModeBox, "P4.3.3 · Sombra angular (,)", pressed =>
+		{
+			if (!_syncingUi) _studio?.SetAngularFaceShadow(pressed);
+		});
+		_smoothCheeksToggle = AddToggleRow(_lightingModeBox, "P4.3.2 · Bochechas e nariz (W)", pressed =>
+		{
+			if (!_syncingUi) _studio?.SetSmoothCheeks(pressed);
+		});
+		_faceBandsToggle = AddToggleRow(_lightingModeBox, "P4.3.1 · Sombra facial (Z)", pressed =>
+		{
+			if (!_syncingUi) _studio?.SetFaceBands(pressed);
+		});
+		_bounceToggle = AddToggleRow(_lightingModeBox, "P4.3 · Luz indireta (Q)", pressed =>
+		{
+			if (!_syncingUi && _studio != null) _studio.BounceEnabled = pressed;
+		});
+		(_bounceSlider, _bounceValue) = AddSliderRow(_lightingModeBox, "Intensidade indireta", 0f, 2f, 0.05f, value =>
+		{
+			if (!_syncingUi) _studio?.SetBounceStrength((float)value);
+		});
+		_gradeToggle = AddToggleRow(_lightingModeBox, "P4.1 · Cor da cena (G)", pressed =>
+		{
+			if (!_syncingUi && _studio != null) _studio.GradeEnabled = pressed;
+		});
+		(_gradeSlider, _gradeValue) = AddSliderRow(_lightingModeBox, "Intensidade da cor", 0f, 1f, 0.05f, value =>
+		{
+			if (!_syncingUi) _studio?.SetGradeStrength((float)value);
+		});
 
 		var modeLabel = new Label { Text = "Pipeline Raiden (D L F H O C B V N M J P)" };
 		modeLabel.AddThemeFontSizeOverride("font_size", 11);
@@ -1259,7 +1329,7 @@ public partial class SceneSidebar : CanvasLayer
 			}
 
 			_hullOutlineToggle.ButtonPressed = _hullEnabled;
-			_compOutlineToggle.ButtonPressed = _compositorEffect?.Enabled ?? false;
+			_compOutlineToggle.ButtonPressed = _compositorEffect?.DrawOutlines ?? false;
 			_rampToggle.ButtonPressed = _rampEnabled;
 			_metalToggle.ButtonPressed = _metalEnabled;
 			_debugViewOption.Select(0);
@@ -1286,6 +1356,12 @@ public partial class SceneSidebar : CanvasLayer
 					_sunYawSlider.Value = yaw;
 				}
 				_sunYawValue.Text = $"{yaw:0}°";
+				if (_studio != null && GodotObject.IsInstanceValid(_studio))
+				{
+					float relative = WrapAngle(yaw - _studio.HeadYaw);
+					_faceYawSlider.SetValueNoSignal(relative);
+					_faceYawValue.Text = $"{relative:0}°";
+				}
 
 				if (Mathf.Abs((float)_sunPitchSlider.Value - pitch) > 0.5f)
 				{
@@ -1308,6 +1384,8 @@ public partial class SceneSidebar : CanvasLayer
 				_cycleToggle.ButtonPressed = _studio.Cycling;
 				_interiorToggle.ButtonPressed = _studio.Inside;
 				_lampToggle.ButtonPressed = _studio.LampOn;
+				_localShadowsToggle.ButtonPressed = _studio.LocalShadows;
+				_groundContactToggle.ButtonPressed = _studio.GroundContact;
 				_distanceSlider.Value = _studio.LampDistance;
 				_distanceSlider.Editable = _studio.LampOn;
 				_distanceValue.Text = $"{_studio.LampDistance:0.00} m";
@@ -1315,6 +1393,23 @@ public partial class SceneSidebar : CanvasLayer
 				{
 					_sunsetToggle.ButtonPressed = _studio.IsSunset;
 				}
+				_faceBandsToggle.ButtonPressed = _studio.FaceBands;
+				_faceBandsToggle.Disabled = _studio.LightingVersion < 9;
+				_smoothCheeksToggle.Disabled = !_studio.FaceBands || _faceBandsToggle.Disabled;
+				_smoothCheeksToggle.ButtonPressed = !_smoothCheeksToggle.Disabled && _studio.SmoothCheeks;
+				_angularFaceToggle.Disabled = !_smoothCheeksToggle.ButtonPressed;
+				_angularFaceToggle.ButtonPressed = !_angularFaceToggle.Disabled && _studio.AngularFaceShadow;
+				_eyeParallaxToggle.Disabled = _studio.LightingVersion < 1;
+				_eyeParallaxToggle.ButtonPressed = !_eyeParallaxToggle.Disabled && _studio.EyeParallax;
+				_bounceToggle.ButtonPressed = _studio.BounceEnabled;
+				_bounceSlider.Editable = _studio.BounceEnabled;
+				_bounceSlider.Value = _studio.BounceStrength;
+				_bounceValue.Text = _studio.BounceEnabled ? $"{_studio.BounceStrength * 100:0}%" : "Off";
+				_gradeToggle.ButtonPressed = _studio.GradeEnabled;
+				_gradeToggle.Disabled = _studio.DiagnosticView;
+				_gradeSlider.Editable = _studio.GradeEnabled && !_studio.DiagnosticView;
+				_gradeSlider.Value = _studio.GradeStrength;
+				_gradeValue.Text = _gradeSlider.Editable ? $"{_studio.GradeStrength * 100:0}%" : "Off";
 				_clothShadowSlider.Editable = _studio.ClothShadowEnabled;
 				_clothShadowSlider.Value = _studio.ClothShadowStrength;
 				_clothShadowValue.Text = _studio.ClothShadowEnabled ? $"{_studio.ClothShadowStrength:0.00}×" : "Off";

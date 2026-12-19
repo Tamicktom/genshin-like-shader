@@ -4,6 +4,7 @@
 Run from any directory. These shapes are independent of albedo and of the
 mesh bake. Y increases towards the top of the head on the face and bangs.
 """
+from math import cos, radians
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter
@@ -87,6 +88,44 @@ def face(refined=False, cheek_break=True):
 								nose.filter(ImageFilter.GaussianBlur(1.3))))
 
 
+def angular_threshold():
+	# Sun azimuth at half light, in Raiden's mirrored face UVs. The far
+	# cheek is on the left. Each row spans both sides, including backlight.
+	xs = (0, 250, 320, 365, 402, 420, 449, 467, 486, 502, 512, 523, 550, 610, 700, 780, 1024)
+	rows = [
+		# v   rim             under eye       nose               near cheek
+		(180, 38, 52, 59, 64, 67, 68, 70, 73, 77, 83, 90, 96, 101, 106, 116, 125, 140),
+		(320, 41, 61, 68, 72, 74, 75, 76, 77, 78, 82, 90, 96, 100, 106, 112, 120, 139),
+		(390, 42, 62, 70, 74, 77, 78, 77, 76, 76, 80, 90, 97, 101, 106, 111, 119, 138),
+		(425, 42, 62, 70, 76, 82, 84, 81, 76, 73, 79, 90, 98, 102, 106, 111, 119, 138),
+		(449, 42, 62, 70, 78, 91, 94, 84, 79, 72, 74, 90, 99, 103, 106, 111, 119, 138),
+		(473, 42, 62, 70, 79, 96,100, 92, 84, 76, 70, 90, 99, 102, 106, 111, 119, 138),
+		(508, 42, 62, 70, 85,101,102, 96, 87, 81, 82, 90, 97, 101, 106, 111, 119, 138),
+		(555, 42, 62, 70, 79, 84, 86, 87, 86, 85, 87, 90, 96, 100, 106, 111, 119, 138),
+		(700, 42, 61, 68, 73, 75, 76, 78, 80, 83, 87, 90, 94,  99, 106, 112, 120, 138),
+	]
+	result = channel()
+	pixels = result.load()
+	# A single linear channel stores (1 - cos(angle)) / 2. Extend the
+	# outer rows through the forehead and the projected neck.
+	seg = 0
+	for y in range(1024):
+		while seg < len(rows) - 2 and y >= rows[seg + 1][0]:
+			seg += 1
+		a, b = rows[seg:seg + 2]
+		t = min(1., max(0., (y + 0.5 - a[0]) / (b[0] - a[0])))
+		angles = [lo + (hi - lo) * t for lo, hi in zip(a[1:], b[1:], strict=True)]
+		for x0, x1, lo, hi in zip(xs[:-1], xs[1:], angles[:-1], angles[1:], strict=True):
+			for x in range(x0, x1):
+				angle = lo + (hi - lo) * (x + 0.5 - x0) / (x1 - x0)
+				pixels[x, y] = round(127.5 * (1. - cos(radians(angle))))
+	# The nose casts a small wedge toward the far cheek before the cheek
+	# itself turns. Join its base to the moving underside shadow.
+	nose = [(501, 483), (492, 470), (484, 451), (498, 443), (504, 457)]
+	ImageDraw.Draw(result).polygon(nose, round(127.5 * (1. - cos(radians(56)))))
+	return result.filter(ImageFilter.GaussianBlur(3))
+
+
 def face_light():
 	# R is the silhouette at the forehead in the original (unmirrored)
 	# face UVs. Trace the parting and tips separately so the gaps survive.
@@ -116,14 +155,29 @@ def face_light():
 				lid *= smooth(1.1, 0.77, abs(d))
 			contact.putpixel((x, y), round(255 * max(jaw, lid * 0.80)))
 	# B is sampled on the light-facing half, unlike the fixed R/G channels.
-	return Image.merge("RGB", (fringe.filter(ImageFilter.GaussianBlur(2.1)),
-								contact.filter(ImageFilter.GaussianBlur(2)), face(refined=True).getchannel("R")))
+	return Image.merge("RGBA", (fringe.filter(ImageFilter.GaussianBlur(2.1)),
+								contact.filter(ImageFilter.GaussianBlur(2)), face(refined=True).getchannel("R"),
+								angular_threshold()))
+
+
+def cheek_threshold():
+	# One smooth arc per threshold, sampled at texel centres. The nose belongs
+	# to the central side-light contour in the shader, not every cheek isoline.
+	cheek = channel()
+	pixels = cheek.load()
+	for y in range(1024):
+		v = (y + 0.5) / 1024
+		curve = 0.94 + 2.25 * (v - 0.45) ** 2
+		for x in range(1024):
+			u = (x + 0.5) / 1024
+			value = curve + 1.92 * (u - 0.5)
+			pixels[x, y] = round(255 * min(1.0, max(0.0, value)))
+	return cheek
 
 
 def face_relief():
-	# Continue the moving cheek boundary under the eye. Keep the old light
-	# island in face_light for comparisons through P3.6.
-	cheek = face(refined=True, cheek_break=False).getchannel("R")
+	# Keep the old cheek and glint available for direct A/B comparisons.
+	legacy = face(refined=True, cheek_break=False).getchannel("R")
 	glint, underside = channel(), channel()
 	# Facing the sun, both marks straddle the painted nose tip at u=0.5.
 	# They slide in opposite directions as the key moves.
@@ -131,8 +185,8 @@ def face_relief():
 								   (518, 465), (516, 456)], 255)
 	ImageDraw.Draw(underside).polygon([(500, 451), (510, 440), (515, 439),
 									   (524, 449), (517, 456), (512, 460), (505, 457)], 255)
-	return Image.merge("RGB", (cheek, glint.filter(ImageFilter.GaussianBlur(1.2)),
-								underside.filter(ImageFilter.GaussianBlur(1.8))))
+	return Image.merge("RGBA", (cheek_threshold(), glint.filter(ImageFilter.GaussianBlur(1.2)),
+								underside.filter(ImageFilter.GaussianBlur(1.8)), legacy))
 
 
 def head():

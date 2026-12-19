@@ -1,5 +1,13 @@
 # Agent notes — genshin-like-shader
 
+## Keep the project records current
+
+Read the relevant entries in [references](docs/references.md) and [decisions](docs/decisions.md) before researching or changing the shader, lookdev tools, assets or rendering pipeline. Review both records before finishing each stage. Write entries in Brazilian Portuguese and update them in the same change as the work they describe.
+
+- **Sources.** When a new or revisited source informs the work, update `docs/references.md` with its author or origin, direct link, relevant section, what it establishes, its limits and the related decision. Distinguish game captures, third-party reconstructions and local tests. Preserve the useful finding even if a URL later disappears.
+- **Decisions.** When a technical or artistic choice is made, revised or reversed, update `docs/decisions.md` with the stage or date, scope, problem, choice, reasons, alternatives considered, evidence and remaining limits. Link to the source, implementation and reproducible check where available. Mark unverified assumptions explicitly. Keep superseded choices and link them to their replacements.
+- **Before handoff.** Check the links between records and update the README when controls, workflows or reproduction steps change. Report any missing validation. Skip entries that would only repeat existing records.
+
 ## Godot (this Linux)
 
 Engine binary for F5 / CLI runs on this machine:

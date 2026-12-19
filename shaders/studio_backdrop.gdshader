@@ -7,11 +7,14 @@ uniform vec3 upper : source_color = vec3(0.23, 0.31, 0.42);
 uniform vec3 lower : source_color = vec3(0.54, 0.64, 0.70);
 varying float floor_weight;
 
+#include "res://shaders/ground_contact.gdshaderinc"
+
 void fragment() {
 	vec2 p = SCREEN_UV - vec2(0.5, 0.43);
 	float vignette = smoothstep(0.12, 0.65, length(p));
 	ALBEDO = mix(upper, lower, smoothstep(-0.15, 1.05, SCREEN_UV.y)) * (1.0 - 0.36 * vignette);
 	vec3 world = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	ALBEDO *= contact_transmission(world);
 	floor_weight = 1.0 - smoothstep(0.0, 0.1, world.y);
 }
 

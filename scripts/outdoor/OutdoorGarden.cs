@@ -7,6 +7,13 @@ public partial class OutdoorGarden : Node3D
 	private readonly System.Collections.Generic.List<OmniLight3D> _lights = new();
 	private ShaderMaterial _land;
 
+	internal Color PathReflectance { get; private set; }
+	internal ShaderMaterial FloorMaterial => _land;
+	internal void SetShadows(bool enabled)
+	{
+		foreach (var light in _lights) light.ShadowEnabled = enabled;
+	}
+
 	internal void SetNight(float weight)
 	{
 		_land.SetShaderParameter("night", weight);
@@ -19,7 +26,9 @@ public partial class OutdoorGarden : Node3D
 
 	public override void _Ready()
 	{
-		new CliffGarden().Build(this);
+		var garden = new CliffGarden();
+		garden.Build(this);
+		PathReflectance = garden.PathReflectance;
 		_land = (ShaderMaterial)GetNode<MeshInstance3D>("Flagstones").MaterialOverride;
 		foreach (Node child in GetChildren())
 			if (child is OmniLight3D light) _lights.Add(light);
