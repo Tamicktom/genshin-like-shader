@@ -1,14 +1,20 @@
 [gd_scene format=3 uid="uid://pcbrrpm18unh"]
 
 [ext_resource type="PackedScene" uid="uid://c5a2lyggsnxev" path="res://scenes/raiden-shogun.tscn" id="1_o5qli"]
-[ext_resource type="Script" uid="uid://besoovd5n40ac" path="res://scripts/frame_character_camera.gd" id="2_cam"]
+[ext_resource type="Script" uid="uid://d4fx38u764dcl" path="res://scripts/FrameCharacterCamera.cs" id="2_cam"]
 [ext_resource type="Shader" uid="uid://cpo7r0lrj0q6q" path="res://shaders/genshin_toon.gdshader" id="3_toon"]
+[ext_resource type="Script" uid="uid://bv03q3jg6kwbv" path="res://scripts/CaptureSceneScreenshot.cs" id="4_shot"]
+[ext_resource type="CompositorEffect" uid="uid://dg122mqh1si0n" path="res://materials/compositor/toon_outline_effect.tres" id="5_outline"]
+[ext_resource type="Script" uid="uid://c1tm06xl20d6f" path="res://scripts/CharacterMaskPass.cs" id="6_mask"]
+[ext_resource type="PackedScene" uid="uid://dacq8mvdsft41" path="res://scenes/ayaka.tscn" id="7_ayaka"]
+[ext_resource type="PackedScene" uid="uid://twgni1un03mi" path="res://scenes/ganyu.tscn" id="8_ganyu"]
+[ext_resource type="Script" uid="uid://bh8go68en28n2" path="res://scripts/LookdevSweep.cs" id="9_lookdev"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_sky"]
-sky_top_color = Color(0.45, 0.58, 0.92, 1)
-sky_horizon_color = Color(0.84, 0.78, 0.92, 1)
-ground_bottom_color = Color(0.22, 0.2, 0.3, 1)
-ground_horizon_color = Color(0.72, 0.68, 0.8, 1)
+sky_top_color = Color(0.16, 0.42, 0.86, 1)
+sky_horizon_color = Color(0.74, 0.86, 0.96, 1)
+ground_bottom_color = Color(0.45, 0.6, 0.38, 1)
+ground_horizon_color = Color(0.62, 0.74, 0.62, 1)
 sun_angle_max = 28.0
 sun_curve = 0.12
 
@@ -19,34 +25,50 @@ sky_material = SubResource("ProceduralSkyMaterial_sky")
 background_mode = 2
 sky = SubResource("Sky_main")
 ambient_light_source = 2
-ambient_light_color = Color(0.82, 0.84, 0.92, 1)
+ambient_light_color = Color(0.78, 0.86, 0.96, 1)
 ambient_light_energy = 0.25
-tonemap_mode = 2
-tonemap_exposure = 0.9
-glow_intensity = 0.35
-glow_bloom = 0.08
-glow_hdr_threshold = 0.85
+tonemap_mode = 0
 fog_enabled = true
-fog_light_color = Color(0.72, 0.7, 0.86, 1)
+fog_light_color = Color(0.74, 0.86, 0.96, 1)
 fog_density = 0.0012
 fog_aerial_perspective = 0.25
+fog_sky_affect = 0.15
+adjustment_enabled = true
+adjustment_saturation = 1.1
+glow_enabled = true
+glow_intensity = 0.9
+glow_blend_mode = 1
+glow_hdr_threshold = 1.0
+
+[sub_resource type="Compositor" id="Compositor_main"]
+compositor_effects = Array[CompositorEffect]([ExtResource("5_outline")])
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_ground"]
 render_priority = 0
 shader = ExtResource("3_toon")
-shader_parameter/albedo_color = Color(0.58, 0.54, 0.64, 1)
+shader_parameter/albedo_color = Color(0.52, 0.68, 0.36, 1)
 shader_parameter/use_albedo_texture = false
 shader_parameter/texture_lod_bias = -0.75
 shader_parameter/alpha_scissor_threshold = 0.5
 shader_parameter/use_alpha_scissor = false
 shader_parameter/double_sided = false
-shader_parameter/shadow_color = Color(0.48, 0.44, 0.62, 1)
-shader_parameter/shadow_threshold = 0.48
+shader_parameter/shadow_color = Color(0.55, 0.62, 0.86, 1)
+shader_parameter/lit_color = Color(1, 1, 1, 1)
+shader_parameter/shadow_threshold = 0.475
 shader_parameter/shadow_smoothness = 0.04
+shader_parameter/light_wrap = 0.5
+shader_parameter/use_one_sided_step = false
 shader_parameter/cast_shadow_softness = 0.32
 shader_parameter/light_intensity = 0.62
 shader_parameter/ambient_strength = 0.3
 shader_parameter/ambient_color = Color(0.78, 0.8, 0.9, 1)
+shader_parameter/ambient_max_blend = 1.0
+shader_parameter/outer_shadow_color = Color(0.5, 0.35, 0.58, 1)
+shader_parameter/outer_shadow_offset = 0.06
+shader_parameter/outer_shadow_smoothness = 0.02
+shader_parameter/outer_shadow_strength = 0.0
+shader_parameter/dither_strength = 0.0
+shader_parameter/dither_scale = 1.0
 shader_parameter/specular_color = Color(1, 0.96, 0.92, 1)
 shader_parameter/specular_size = 48.0
 shader_parameter/specular_smoothness = 0.08
@@ -60,26 +82,41 @@ shader_parameter/hair_spec_secondary_size = 24.0
 shader_parameter/rim_color = Color(0.7, 0.78, 1, 1)
 shader_parameter/rim_power = 4.0
 shader_parameter/rim_strength = 0.0
+shader_parameter/use_face_shadow = false
+shader_parameter/face_mirror_axis = 0.5
+shader_parameter/face_shadow_softness = 0.04
+shader_parameter/face_yaw_offset = 0.0
+shader_parameter/face_forward_sign = 1.0
+shader_parameter/face_side_sign = 1.0
+shader_parameter/head_forward = Vector3(0, 0, 1)
+shader_parameter/head_right = Vector3(1, 0, 0)
+shader_parameter/use_hair_highlight = false
+shader_parameter/hair_highlight_blend = 1.0
+shader_parameter/hair_highlight_fresnel = 5.0
+shader_parameter/debug_view = 0
+shader_parameter/debug_slot_id = 0.0
 
 [sub_resource type="PlaneMesh" id="PlaneMesh_ground"]
 material = SubResource("ShaderMaterial_ground")
-size = Vector2(40, 40)
+size = Vector2(1200, 1200)
 
 [node name="Main" type="Node3D" unique_id=1020440606]
+script = ExtResource("4_shot")
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=1905834855]
 environment = SubResource("Environment_main")
+compositor = SubResource("Compositor_main")
 
 [node name="Sun" type="DirectionalLight3D" parent="." unique_id=325026453]
-transform = Transform3D(0.7660444, -0.49240386, 0.4131766, 0, 0.6427876, 0.7660444, -0.6427876, -0.5868241, 0.49240386, 4, 8, 3)
+transform = Transform3D(0.76604456, -0.49240398, 0.41317594, 0.3544243, 0.8598124, 0.367568, -0.53624564, -0.1351338, 0.8331744, 4, 4.354252, 4.956897)
 light_color = Color(1, 0.97, 0.92, 1)
-light_energy = 0.3
+light_energy = 0.45
 shadow_enabled = true
 shadow_bias = 0.02
 shadow_normal_bias = 1.0
 directional_shadow_mode = 0
 directional_shadow_fade_start = 1.0
-directional_shadow_max_distance = 14.0
+directional_shadow_max_distance = 24.0
 directional_shadow_pancake_size = 2.0
 
 [node name="Camera3D" type="Camera3D" parent="." unique_id=1779279210]
@@ -87,15 +124,34 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.5717056, 1.6122932, 1.91409
 current = true
 fov = 35.0
 script = ExtResource("2_cam")
-target_path = NodePath("../RaidenShogun")
-padding = 1.25
-height_bias = 0.12
-yaw_degrees = 24.0
-pitch_degrees = -6.0
+TargetPath = NodePath("../Characters")
+Padding = 0.75
+HeightBias = 0.12
+YawDegrees = 18.0
+PitchDegrees = -2.0
 
 [node name="Ground" type="MeshInstance3D" parent="." unique_id=367872357]
 mesh = SubResource("PlaneMesh_ground")
 
-[node name="RaidenShogun" parent="." unique_id=1110029233 instance=ExtResource("1_o5qli")]
+[node name="Characters" type="Node3D" parent="." unique_id=1879187437]
+
+[node name="Ayaka" parent="Characters" unique_id=941352959 instance=ExtResource("7_ayaka")]
+transform = Transform3D(10.5, 0, 0, 0, 10.5, 0, 0, 0, 10.5, -2.2, 0, 0)
+OutlineWidthScale = 1.8
+
+[node name="RaidenShogun" parent="Characters" unique_id=1110029233 instance=ExtResource("1_o5qli")]
+FillSky = SubResource("ProceduralSkyMaterial_sky")
+FillSurface = SubResource("ShaderMaterial_ground")
 transform = Transform3D(0.1, 0, 0, 0, 0.1, 0, 0, 0, 0.1, 0.6036525, 0, 0.21492863)
-outline_width = 2.0
+OutlineWidthScale = 1.8
+
+[node name="Ganyu" parent="Characters" unique_id=1493495651 instance=ExtResource("8_ganyu")]
+transform = Transform3D(1.25, 0, 0, 0, 1.25, 0, 0, 0, 1.25, 2.4, 0, 0)
+OutlineWidthScale = 2.0
+
+[node name="CharacterMaskPass" type="Node" parent="." unique_id=336757671]
+script = ExtResource("6_mask")
+CharacterRootPath = NodePath("../Characters")
+
+[node name="LookdevSweep" type="Node" parent="."]
+script = ExtResource("9_lookdev")

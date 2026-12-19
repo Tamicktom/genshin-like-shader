@@ -1,0 +1,7 @@
+raiden_full: albedo identical=True; changed pixels=405; outside band >3/255=0: PASS
+ganyu_full: albedo identical=True; changed pixels=402; outside band >3/255=0: PASS
+ayaka_full: albedo identical=True; changed pixels=337; outside band >3/255=0: PASS
+ganyu_face_neck_r_m120_noneckblend.png: original baseline identical=True
+ganyu_face_neck_l_m120_noneckblend.png: original baseline identical=True
+ayaka_face_neck_r_m120_noneckblend.png: original baseline identical=True
+ayaka_face_neck_l_m120_noneckblend.png: original baseline identical=True

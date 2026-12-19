@@ -1,0 +1,33 @@
+[gd_resource type="Resource" script_class="ToonPreset" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/ToonPreset.cs" id="1_script"]
+
+[resource]
+script = ExtResource("1_script")
+ShadowColor = Color(0.86, 0.74, 0.76, 1)
+ShadowThreshold = 0.5
+ShadowSmoothness = 0.04
+LightWrap = 0.5
+CastShadowSoftness = 0.32
+CastShadowStrength = 0.0
+LightIntensity = 0.7
+AmbientStrength = 0.2
+AmbientColor = Color(0.78, 0.8, 0.9, 1)
+SpecularColor = Color(1, 0.96, 0.92, 1)
+SpecularSize = 48.0
+SpecularSmoothness = 0.08
+SpecularStrength = 0.04
+UseAnisotropicSpecular = false
+HairFlowBlend = 1.0
+HairSpecShift = 0.08
+HairSpecSecondary = 0.4
+HairSpecSecondaryShift = -0.12
+HairSpecSecondarySize = 24.0
+RimColor = Color(0.7, 0.78, 1, 1)
+RimPower = 4.0
+RimStrength = 0.08
+OuterShadowStrength = 0.0
+FaceShadowSoftness = 0.04
+DitherStrength = 0.0
+DitherScale = 1.0
+RampRow = 7

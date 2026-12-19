@@ -1,0 +1,75 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/RaidenStudio.cs" id="1_studio"]
+[ext_resource type="PackedScene" path="res://scenes/raiden-shogun.tscn" id="2_raiden"]
+[ext_resource type="Script" path="res://scripts/FrameCharacterCamera.cs" id="3_cam"]
+[ext_resource type="CompositorEffect" path="res://materials/compositor/toon_outline_effect.tres" id="4_outline"]
+[ext_resource type="Script" path="res://scripts/CharacterMaskPass.cs" id="5_mask"]
+[ext_resource type="Script" path="res://scripts/LookdevSweep.cs" id="6_sweep"]
+[ext_resource type="Shader" path="res://shaders/studio_backdrop.gdshader" id="7_paper"]
+
+[sub_resource type="Environment" id="Environment_studio"]
+background_mode = 1
+background_color = Color(0.35, 0.44, 0.52, 1)
+adjustment_enabled = true
+adjustment_saturation = 1.1
+glow_enabled = true
+glow_intensity = 0.9
+glow_blend_mode = 1
+glow_hdr_threshold = 1.0
+
+[sub_resource type="Compositor" id="Compositor_studio"]
+compositor_effects = Array[CompositorEffect]([ExtResource("4_outline")])
+
+[sub_resource type="ShaderMaterial" id="Material_paper"]
+shader = ExtResource("7_paper")
+shader_parameter/upper = Color(0.23, 0.31, 0.42, 1)
+shader_parameter/lower = Color(0.54, 0.64, 0.70, 1)
+
+[sub_resource type="BoxMesh" id="Mesh_paper"]
+material = SubResource("Material_paper")
+flip_faces = true
+size = Vector3(30, 16, 30)
+
+[node name="RaidenStudio" type="Node3D"]
+script = ExtResource("1_studio")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_studio")
+compositor = SubResource("Compositor_studio")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-24, -53, 0)
+light_color = Color(0.94, 0.96, 1, 1)
+light_energy = 0.45
+shadow_enabled = true
+shadow_bias = 0.02
+shadow_normal_bias = 1.0
+directional_shadow_mode = 0
+directional_shadow_max_distance = 12.0
+directional_shadow_pancake_size = 2.0
+
+[node name="Camera3D" type="Camera3D" parent="."]
+current = true
+fov = 35.0
+script = ExtResource("3_cam")
+TargetPath = NodePath("../Characters/RaidenShogun")
+
+[node name="Ground" type="MeshInstance3D" parent="."]
+position = Vector3(0, 8, 0)
+cast_shadow = 0
+mesh = SubResource("Mesh_paper")
+
+[node name="Characters" type="Node3D" parent="."]
+
+[node name="RaidenShogun" parent="Characters" instance=ExtResource("2_raiden")]
+FillSurface = SubResource("Material_paper")
+scale = Vector3(0.1, 0.1, 0.1)
+OutlineWidthScale = 1.8
+
+[node name="CharacterMaskPass" type="Node" parent="."]
+script = ExtResource("5_mask")
+CharacterRootPath = NodePath("../Characters")
+
+[node name="LookdevSweep" type="Node" parent="."]
+script = ExtResource("6_sweep")

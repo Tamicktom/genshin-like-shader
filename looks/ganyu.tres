@@ -1,0 +1,64 @@
+[gd_resource type="Resource" script_class="CharacterLook" format=3 uid="uid://p0skyufb2ag6"]
+
+[ext_resource type="Script" uid="uid://dy60j5beprd2r" path="res://scripts/resources/CharacterLook.cs" id="1_look"]
+[ext_resource type="Script" uid="uid://c1ikos2y5mner" path="res://scripts/resources/LookSlot.cs" id="2_slot"]
+[ext_resource type="Shader" uid="uid://cpo7r0lrj0q6q" path="res://shaders/genshin_toon.gdshader" id="3_toon"]
+[ext_resource type="Shader" uid="uid://bwsx4e1glch3x" path="res://shaders/genshin_outline.gdshader" id="4_outline"]
+[ext_resource type="Resource" path="res://materials/presets/face.tres" id="5_face"]
+[ext_resource type="Resource" path="res://materials/presets/hair.tres" id="6_hair"]
+[ext_resource type="Resource" path="res://materials/presets/cloth.tres" id="9_cloth"]
+[ext_resource type="Texture2D" uid="uid://btvem1yuies7" path="res://looks/ramps/ganyu_ramp.png" id="20_ramp"]
+[ext_resource type="Texture2D" uid="uid://bgkjlnxyo7oxw" path="res://looks/material_id/ganyu_hair.png" id="21_id_hair"]
+[ext_resource type="Texture2D" uid="uid://dwifxoljdimk7" path="res://looks/material_id/ganyu_body.png" id="22_id_body"]
+[ext_resource type="Texture2D" uid="uid://crd4l8g80yxj8" path="res://looks/face/ganyu_face_shadow.png" id="25_faceshadow"]
+[ext_resource type="Texture2D" uid="uid://k63g8142id5l" path="res://materials/textures/metal_matcap.png" id="40_matcap"]
+
+[ext_resource type="Texture2D" path="res://looks/face/ganyu_neck_blend.png" id="26_neckblend"]
+
+[sub_resource type="Resource" id="slot_face"]
+script = ExtResource("2_slot")
+SlotName = "Face"
+NamePatterns = PackedStringArray("*face*", "*brow*", "*eye*")
+TexturePatterns = PackedStringArray("*Face_Diffuse*")
+Preset = ExtResource("5_face")
+DoubleSided = true
+EnableOutline = true
+OutlineWidth = 0.9
+OutlineDepthBias = -0.012
+IncludeInOutlineMask = false
+FaceShadowTex = ExtResource("25_faceshadow")
+
+[sub_resource type="Resource" id="slot_hair"]
+script = ExtResource("2_slot")
+SlotName = "Hair"
+NamePatterns = PackedStringArray("*Body_0*", "*hair*")
+TexturePatterns = PackedStringArray("*Hair_Diffuse*")
+Preset = ExtResource("6_hair")
+DoubleSided = true
+MaterialIdTex = ExtResource("21_id_hair")
+
+[sub_resource type="Resource" id="slot_body"]
+script = ExtResource("2_slot")
+SlotName = "Body"
+NamePatterns = PackedStringArray("*body*", "*Body_1*", "*Body_2*")
+TexturePatterns = PackedStringArray("*Body_Diffuse*")
+Preset = ExtResource("9_cloth")
+OutlineDepthBias = 0.003
+MaterialIdTex = ExtResource("22_id_body")
+EmissionSource = 1
+EmissionColor = Color(0.75, 0.92, 1, 1)
+EmissionStrength = 3.0
+
+FaceShadowTex = ExtResource("25_faceshadow")
+FaceNeckBlendTex = ExtResource("26_neckblend")
+
+[resource]
+script = ExtResource("1_look")
+DisplayName = "Ganyu"
+ToonShader = ExtResource("3_toon")
+OutlineShader = ExtResource("4_outline")
+Slots = Array[ExtResource("2_slot")]([SubResource("slot_face"), SubResource("slot_hair"), SubResource("slot_body")])
+FallbackPreset = ExtResource("9_cloth")
+ShadowRampTex = ExtResource("20_ramp")
+RampRowCount = 8
+MetalMatcapTex = ExtResource("40_matcap")

@@ -1,0 +1,122 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/RaidenOutdoor.cs" id="1_outdoor"]
+[ext_resource type="PackedScene" path="res://scenes/raiden-shogun.tscn" id="2_raiden"]
+[ext_resource type="Script" path="res://scripts/FrameCharacterCamera.cs" id="3_cam"]
+[ext_resource type="CompositorEffect" path="res://materials/compositor/toon_outline_effect.tres" id="4_outline"]
+[ext_resource type="Script" path="res://scripts/CharacterMaskPass.cs" id="5_mask"]
+[ext_resource type="Script" path="res://scripts/LookdevSweep.cs" id="6_sweep"]
+[ext_resource type="Shader" path="res://shaders/outdoor_land.gdshader" id="7_land"]
+[ext_resource type="Shader" path="res://shaders/outdoor_horizon.gdshader" id="8_sea"]
+[ext_resource type="Script" path="res://scripts/outdoor/OutdoorGarden.cs" id="9_garden"]
+
+[sub_resource type="ProceduralSkyMaterial" id="Sky_color"]
+sky_top_color = Color(0.16, 0.38, 0.87, 1)
+sky_horizon_color = Color(0.77, 0.91, 0.99, 1)
+sky_curve = 0.19
+sun_angle_max = 12.0
+
+[sub_resource type="Sky" id="Sky_coast"]
+sky_material = SubResource("Sky_color")
+
+[sub_resource type="Environment" id="Environment_coast"]
+background_mode = 2
+sky = SubResource("Sky_coast")
+ambient_light_source = 0
+fog_enabled = true
+fog_mode = 1
+fog_density = 0.88
+fog_depth_begin = 5.5
+fog_depth_end = 125.0
+fog_depth_curve = 0.86
+fog_light_color = Color(0.77, 0.91, 0.99, 1)
+fog_sky_affect = 0.0
+adjustment_enabled = true
+adjustment_saturation = 1.1
+glow_enabled = true
+glow_intensity = 0.9
+glow_blend_mode = 1
+glow_hdr_threshold = 1.0
+
+[sub_resource type="Compositor" id="Compositor_coast"]
+compositor_effects = Array[CompositorEffect]([ExtResource("4_outline")])
+
+[sub_resource type="ShaderMaterial" id="Material_grass"]
+shader = ExtResource("7_land")
+shader_parameter/lawn = true
+shader_parameter/albedo_color = Color(0.51, 0.72, 0.32, 1)
+
+[sub_resource type="PlaneMesh" id="Mesh_ground"]
+material = SubResource("Material_grass")
+size = Vector2(44, 36)
+
+[sub_resource type="ShaderMaterial" id="Material_sea"]
+shader = ExtResource("8_sea")
+
+[sub_resource type="PlaneMesh" id="Mesh_water"]
+size = Vector2(450, 450)
+
+[sub_resource type="BoxMesh" id="Mesh_sky"]
+size = Vector3(520, 400, 520)
+flip_faces = true
+
+[node name="RaidenOutdoor" type="Node3D"]
+script = ExtResource("1_outdoor")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_coast")
+compositor = SubResource("Compositor_coast")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-32, -22, 0)
+light_color = Color(1, 0.965, 0.91, 1)
+light_energy = 0.45
+shadow_enabled = true
+shadow_bias = 0.02
+shadow_normal_bias = 1.0
+directional_shadow_mode = 0
+directional_shadow_max_distance = 32.0
+directional_shadow_pancake_size = 2.0
+
+[node name="Camera3D" type="Camera3D" parent="."]
+position = Vector3(1.244292, 1.370812, 3.282039)
+rotation_degrees = Vector3(-5, 20, 0)
+current = true
+fov = 38.0
+script = ExtResource("3_cam")
+TargetPath = NodePath("../Characters/RaidenShogun")
+
+[node name="Ground" type="MeshInstance3D" parent="."]
+position = Vector3(3.4202, -0.047, 9.39693)
+rotation_degrees = Vector3(0, 20, 0)
+mesh = SubResource("Mesh_ground")
+
+[node name="Water" type="MeshInstance3D" parent="."]
+position = Vector3(0, -1.6, 0)
+cast_shadow = 0
+mesh = SubResource("Mesh_water")
+material_override = SubResource("Material_sea")
+
+[node name="Horizon" type="MeshInstance3D" parent="."]
+cast_shadow = 0
+mesh = SubResource("Mesh_sky")
+material_override = SubResource("Material_sea")
+
+[node name="Garden" type="Node3D" parent="."]
+script = ExtResource("9_garden")
+rotation_degrees = Vector3(0, 20, 0)
+
+[node name="Characters" type="Node3D" parent="."]
+
+[node name="RaidenShogun" parent="Characters" instance=ExtResource("2_raiden")]
+FillSky = SubResource("Sky_color")
+FillSurface = SubResource("Material_grass")
+scale = Vector3(0.1, 0.1, 0.1)
+OutlineWidthScale = 1.8
+
+[node name="CharacterMaskPass" type="Node" parent="."]
+script = ExtResource("5_mask")
+CharacterRootPath = NodePath("../Characters")
+
+[node name="LookdevSweep" type="Node" parent="."]
+script = ExtResource("6_sweep")

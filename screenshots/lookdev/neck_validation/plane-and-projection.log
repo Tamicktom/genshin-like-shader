@@ -1,0 +1,11 @@
+Godot Engine v4.7.stable.mono.official.5b4e0cb0f - https://godotengine.org
+
+Ayaka face UV midline samples: 216; maximum side-plane offset: 0.000000 m
+PASS: neck side plane follows the facial midline
+Ayaka projection: 2270/21826 active samples, farthest from face 0.05786 m: PASS
+RaidenShogun face UV midline samples: 36; maximum side-plane offset: 0.000164 m
+PASS: neck side plane follows the facial midline
+RaidenShogun projection: 3992/103726 active samples, farthest from face 0.06074 m: PASS
+Ganyu face UV midline samples: 31; maximum side-plane offset: 0.000000 m
+PASS: neck side plane follows the facial midline
+Ganyu projection: 2278/88851 active samples, farthest from face 0.05660 m: PASS

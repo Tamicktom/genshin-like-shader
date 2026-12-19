@@ -1,0 +1,70 @@
+Godot Engine v4.7.stable.mono.official.5b4e0cb0f - https://godotengine.org
+Vulkan 1.4.335 - Forward+ - Using Device #0: Intel - Intel(R) Arc(tm) B580 Graphics (BMG G21)
+
+lookdev: 56 shots, 43 toon materials
+lookdev: bounds Ayaka = (-2.907075, -0.12342799, -0.4202055), (1.4141499, 2.8756585, 0.8227333)
+lookdev: bounds RaidenShogun = (-0.1995048, -0.005211867, -0.6084562), (1.5617311, 2.1040642, 1.2510252)
+lookdev: bounds Ganyu = (1.8803604, -0.026032824, -0.37119266), (1.0392795, 2.0123456, 0.5522272)
+toon_outline_compositor: depth format=R32Sfloat
+lookdev: saved lookdev/raiden_full_ramp.png
+lookdev: saved lookdev/raiden_full_albedo.png
+lookdev: saved lookdev/raiden_full_albedo_noneckblend.png
+lookdev: saved lookdev/raiden_full_noface.png
+lookdev: saved lookdev/raiden_full_noneckblend.png
+lookdev: saved lookdev/raiden_full_neckblend.png
+lookdev: saved lookdev/raiden_full_shade.png
+lookdev: saved lookdev/raiden_full_rampid.png
+lookdev: saved lookdev/raiden_back_ramp.png
+lookdev: saved lookdev/raiden_back_albedo.png
+lookdev: saved lookdev/raiden_back_albedo_noneckblend.png
+lookdev: saved lookdev/raiden_back_noface.png
+lookdev: saved lookdev/raiden_back_noneckblend.png
+lookdev: saved lookdev/raiden_back_neckblend.png
+lookdev: saved lookdev/raiden_back_shade.png
+lookdev: saved lookdev/raiden_back_rampid.png
+lookdev: saved lookdev/ayaka_full_ramp.png
+lookdev: saved lookdev/ayaka_full_albedo.png
+lookdev: saved lookdev/ayaka_full_albedo_noneckblend.png
+lookdev: saved lookdev/ayaka_full_noface.png
+lookdev: saved lookdev/ayaka_full_noneckblend.png
+lookdev: saved lookdev/ayaka_full_neckblend.png
+lookdev: saved lookdev/ayaka_full_shade.png
+lookdev: saved lookdev/ayaka_full_rampid.png
+lookdev: saved lookdev/ganyu_full_ramp.png
+lookdev: saved lookdev/ganyu_full_albedo.png
+lookdev: saved lookdev/ganyu_full_albedo_noneckblend.png
+lookdev: saved lookdev/ganyu_full_noface.png
+lookdev: saved lookdev/ganyu_full_noneckblend.png
+lookdev: saved lookdev/ganyu_full_neckblend.png
+lookdev: saved lookdev/ganyu_full_shade.png
+lookdev: saved lookdev/ganyu_full_rampid.png
+lookdev: saved lookdev/ganyu_face_neck_r_ramp.png
+lookdev: saved lookdev/ganyu_face_neck_r_albedo.png
+lookdev: saved lookdev/ganyu_face_neck_r_albedo_noneckblend.png
+lookdev: saved lookdev/ganyu_face_neck_r_noface.png
+lookdev: saved lookdev/ganyu_face_neck_r_noneckblend.png
+lookdev: saved lookdev/ganyu_face_neck_r_neckblend.png
+lookdev: saved lookdev/ganyu_face_neck_r_shade.png
+lookdev: saved lookdev/ganyu_face_neck_r_rampid.png
+lookdev: saved lookdev/ganyu_face_neck_r_low_ramp.png
+lookdev: saved lookdev/ganyu_face_neck_r_low_albedo.png
+lookdev: saved lookdev/ganyu_face_neck_r_low_albedo_noneckblend.png
+lookdev: saved lookdev/ganyu_face_neck_r_low_noface.png
+lookdev: saved lookdev/ganyu_face_neck_r_low_noneckblend.png
+lookdev: saved lookdev/ganyu_face_neck_r_low_neckblend.png
+lookdev: saved lookdev/ganyu_face_neck_r_low_shade.png
+lookdev: saved lookdev/ganyu_face_neck_r_low_rampid.png
+lookdev: saved lookdev/ayaka_face_neck_r_low_ramp.png
+lookdev: saved lookdev/ayaka_face_neck_r_low_albedo.png
+lookdev: saved lookdev/ayaka_face_neck_r_low_albedo_noneckblend.png
+lookdev: saved lookdev/ayaka_face_neck_r_low_noface.png
+lookdev: saved lookdev/ayaka_face_neck_r_low_noneckblend.png
+lookdev: saved lookdev/ayaka_face_neck_r_low_neckblend.png
+lookdev: saved lookdev/ayaka_face_neck_r_low_shade.png
+lookdev: saved lookdev/ayaka_face_neck_r_low_rampid.png
+WARNING: 1 RID of type "Compute" was leaked.
+   at: _free_rids (servers/rendering/rendering_device.cpp:8684)
+WARNING: 1 RID of type "Shader" was leaked.
+   at: _free_rids (servers/rendering/rendering_device.cpp:8684)
+WARNING: 2 RIDs of type "Sampler" were leaked.
+   at: _free_rids (servers/rendering/rendering_device.cpp:8686)

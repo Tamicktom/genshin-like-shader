@@ -1,0 +1,3 @@
+ayaka_rear: albedo identical=True; changed pixels=755; outside band >3/255=0: PASS
+ganyu_hip_r ramp/noneckblend: pixel-identical: PASS (neck is outside this crop; no change is expected)
+ganyu_hip_r albedo/albedo_noneckblend: pixel-identical: PASS (neck is outside this crop; no change is expected)
